@@ -25,7 +25,7 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 
 ## Built On
 
-Super3D is built on the **ToTK recomp** framework and [**SuperWonders**](https://github.com/vfjoo888/SuperWonders).
+[vfjoo888](https://github.com/vfjoo888) created Super3D using the **ToTK recomp** framework and [**SuperWonders**](https://github.com/vfjoo888/SuperWonders). The [license](LICENSE) preserves the credit for BelmanteGu’s original code inherited through SuperWonders.
 
 ---
 
