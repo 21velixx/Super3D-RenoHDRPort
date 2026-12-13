@@ -643,21 +643,28 @@ void hook_controller_calc(CPU& c) {
 uint64_t g_prof_wait_ns = 0;
 uint64_t g_prof_predraw_ns = 0;
 
+static uint64_t prepass_light_impl(uint64_t kit) {
+    if (!kit) return 0;
+    const uint64_t gfx = ld<uint64_t>(kit + 0x20);
+    const uint64_t light_keeper = gfx ? ld<uint64_t>(gfx + 0xb8) : 0;
+    return light_keeper ? ld<uint64_t>(light_keeper + 0x8) : 0;
+}
+
+constexpr uint64_t kLightIndexOffset = 0x174c;
+
 void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     if (!g_fn_pre_draw_graphics || !kit) return;
     static const bool prof_guest = std::getenv("NX_PROFILE_GUEST") != nullptr;
     const uint64_t t0 = prof_guest ? plat::monotonic_ns() : 0;
-    const uint64_t gfx = ld<uint64_t>(kit + 0x20);
-    const uint64_t light_keeper = gfx ? ld<uint64_t>(gfx + 0xb8) : 0;
-    const uint64_t light_impl = light_keeper ? ld<uint64_t>(light_keeper + 0x8) : 0;
-    const uint32_t saved_light_idx = light_impl ? ld<uint32_t>(light_impl + 0x174c) : 0;
+    const uint64_t light_impl = prepass_light_impl(kit);
+    const uint32_t saved_light_idx = light_impl ? ld<uint32_t>(light_impl + kLightIndexOffset) : 0;
 
     const uint64_t saved_x0 = c.x[0];
     c.x[0] = kit;
     g_fn_pre_draw_graphics(c);
     c.x[0] = saved_x0;
 
-    if (light_impl) st<uint32_t>(light_impl + 0x174c, saved_light_idx);
+    if (light_impl) st<uint32_t>(light_impl + kLightIndexOffset, saved_light_idx);
     if (prof_guest) g_prof_predraw_ns += plat::monotonic_ns() - t0;
 }
 
@@ -1237,11 +1244,14 @@ void hook_camera_director_execute(CPU& c) {
 void hook_game_system_movement(CPU& c) {
     // Ensure the async NVN replay thread has finished reading the previous frame's guest UBOs
     // before restoring/mutating camera and skeleton matrices (gpu_present + pace_present still overlap).
-    if (high_fps_interp_enabled()) {
+    // Catch-up ticks can reuse a previous frame's animation buffers before
+    // replay has copied them. Wait for the replay only, keeping GPU work in flight.
+    const bool catch_up = g_ticks_this_frame > 1;
+    if (high_fps_interp_enabled() || catch_up) {
         static const bool prof_guest = std::getenv("NX_PROFILE_GUEST") != nullptr;
         static const bool before_last = std::getenv("NX_WAIT_BEFORE_LAST") != nullptr;
         const uint64_t tw0 = prof_guest ? plat::monotonic_ns() : 0;
-        if (before_last)
+        if (before_last && !catch_up)
             nvn::wait_submits_before_last(0);
         else
             nvn::wait_submits_so_far(0);
@@ -1318,6 +1328,10 @@ void hook_game_system_movement(CPU& c) {
             }
         }
         g_bf_cams_calced.clear();
+        // A catch-up frame simulates several ticks but only renders the last one.
+        // Rotate the prepass buffers once per rendered frame, even at variable FPS.
+        const auto light = g_ticks_this_frame > 1 ? prepass_light_impl(kit) : 0;
+        const auto initial_idx = light ? ld<uint32_t>(light + kLightIndexOffset) : 2u;
         g_orig_game_system_movement(c);
         if (g_bf_pending_dyaw != 0.0f || g_bf_pending_dpitch != 0.0f) {
             for (uint64_t b : g_bf_cams_active) {
@@ -1332,6 +1346,12 @@ void hook_game_system_movement(CPU& c) {
         g_bf_pending_dyaw = 0.0f;
         g_bf_pending_dpitch = 0.0f;
         for (int t = 1; t < g_ticks_this_frame; ++t) {
+            // Movement can unload the scene and invalidate the captured graphics kit.
+            if (kit && (ld<uint64_t>(game_sys + 0x10) != seq || ld<uint64_t>(seq + 0x78) != scene ||
+                        !ld<uint8_t>(scene + 0x80) || ld<uint64_t>(scene + 0x90) != kit)) {
+                g_last_ticked_kit = 0;
+                return;
+            }
             if (g_fn_clear_graphics && kit) {
                 const uint64_t saved_x0 = c.x[0];
                 c.x[0] = kit;
@@ -1340,6 +1360,10 @@ void hook_game_system_movement(CPU& c) {
             }
             c.x[0] = game_sys;
             apply_camera_sensitivity();
+            if (initial_idx < 2 && prepass_light_impl(kit) == light &&
+                ld<uint32_t>(light + kLightIndexOffset) == (initial_idx ^ 1u)) {
+                st<uint32_t>(light + kLightIndexOffset, initial_idx);
+            }
             g_orig_game_system_movement(c);
         }
         g_prof_move_ns += plat::monotonic_ns() - t_m0;
