@@ -3,8 +3,10 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
 #else
 #include <arpa/inet.h>
+#include <ifaddrs.h>
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -79,6 +81,40 @@ struct Packet {
   Info info{};
 };
 std::mutex mu;
+Status info;
+std::atomic<unsigned> options{0};
+// Separate datagram format from the game advertisement. Older builds ignore it.
+struct Echo {
+  uint32_t magic = 0x32443353, reply = 0;
+  uint64_t serial = 0;
+  uint32_t flags = 0, reserved = 0;
+};
+uint64_t serial = 0;
+Clock::time_point requested{}, measured{};
+void probe() {
+  Echo e;
+  e.flags = options.load();
+  e.serial = ++serial;
+  requested = Clock::now();
+  info.testing = true;
+  sendto(fd, reinterpret_cast<const char*>(&e), sizeof e, 0,
+         reinterpret_cast<const sockaddr*>(&peer), sizeof peer);
+}
+void echo(Echo e, Clock::time_point now) {
+  if (e.magic != Echo{}.magic) return;
+  if (!e.reply) {
+    e.reply = 1;
+    e.flags = options.load();
+    sendto(fd, reinterpret_cast<const char*>(&e), sizeof e, 0,
+           reinterpret_cast<const sockaddr*>(&peer), sizeof peer);
+  } else if (e.reply == 1 && info.testing && e.serial == serial) {
+    info.ping_ms = int(std::chrono::duration_cast<std::chrono::milliseconds>(now - requested).count());
+    info.mismatch = e.flags != options.load();
+    info.testing = info.timeout = false;
+    measured = now;
+  }
+}
+
 struct Room {
   State state = Off;
   std::shared_ptr<KEvent> event = std::make_shared<KEvent>();
@@ -95,6 +131,9 @@ struct Room {
       log("lan: state %u -> %u", unsigned(state), unsigned(to));
       state = to;
       active = to == Hosting || to == Joined;
+      info.paired = to == Joined;
+      if (!info.paired) info.mismatch = false;
+      if (to == Hosting || to == Joined) info.timeout = false;
       notify();
     }
   }
@@ -112,6 +151,7 @@ struct Room {
     sent = Clock::now();
   }
   void remove_peer() {
+    info.paired = info.mismatch = false;
     room.nodes[1] = {};
     room.count = 1;
     changes[1] |= 2;
@@ -127,8 +167,15 @@ struct Room {
                        reinterpret_cast<sockaddr *>(&from), &len);
       if (n < 0)
         break;
-      if (n != sizeof p || from.sin_addr.s_addr != peer.sin_addr.s_addr ||
-          from.sin_port != peer.sin_port || p.magic != Packet{}.magic)
+      if (from.sin_addr.s_addr != peer.sin_addr.s_addr || from.sin_port != peer.sin_port)
+        continue;
+      if (n == sizeof(Echo)) {
+        Echo e;
+        memcpy(&e, &p, sizeof e);
+        echo(e, Clock::now());
+        continue;
+      }
+      if (n != sizeof p || p.magic != Packet{}.magic)
         continue;
       auto &r = p.info;
       if (r.size > 384 || r.ssid_len > 32 || r.limit < 2 || r.limit > 8 ||
@@ -156,6 +203,7 @@ struct Room {
             room.count = 2;
             changes[1] |= 1;
             notify();
+            info.paired = true;
             log("lan: peer joined");
           }
           last = now;
@@ -188,7 +236,16 @@ struct Room {
         }
       }
     }
+    if (info.testing && now - requested >= std::chrono::seconds(3)) {
+      info.testing = false;
+      info.timeout = true;
+      info.ping_ms = -1;
+      measured = now;
+    }
+    if (info.paired && !info.testing && now - measured >= std::chrono::seconds(1))
+      probe();
     if (now - last > std::chrono::seconds(10)) {
+      if (info.paired) { info.timeout = true; info.ping_ms = -1; }
       if (state == Hosting && room.count == 2)
         remove_peer();
       if (state == Joined) {
@@ -385,7 +442,7 @@ struct Room {
       config.limit = room.limit;
       config.channel = room.channel;
       config.version = me.version;
-      for (int i = 0; i < 100 && joining; ++i) {
+      for (int i = 0; i < 300 && joining; ++i) {
         if (i % 10 == 0)
           send(Join);
         lock.unlock();
@@ -394,8 +451,11 @@ struct Room {
         pump();
       }
       joining = false;
-      if (state != Joined)
+      if (state != Joined) {
+        info.timeout = true;
+        send(Leave);
         return fail;
+      }
       send(Alive);
       break;
     }
@@ -476,9 +536,70 @@ uint32_t guest_local_be() {
 uint32_t guest_peer_be() {
   return htonl(ntohl(local_be()) < ntohl(peer_be()) ? 0xc0a82d02u : 0xc0a82d01u);
 }
+std::string tailscale_ip() {
+  auto match = [](sockaddr* sa) -> std::string {
+    if (!sa || sa->sa_family != AF_INET) return {};
+    auto ip = reinterpret_cast<sockaddr_in*>(sa)->sin_addr;
+    if ((ntohl(ip.s_addr) & 0xffc00000u) != 0x64400000u) return {};
+    char buf[INET_ADDRSTRLEN]{};
+    return inet_ntop(AF_INET, &ip, buf, sizeof buf) ? buf : std::string{};
+  };
+  std::string ip;
+#ifdef _WIN32
+  ULONG bytes = 16384;
+  std::vector<unsigned char> data(bytes);
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    auto list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(data.data());
+    auto rc = GetAdaptersAddresses(AF_INET, 0, nullptr, list, &bytes);
+    if (rc == ERROR_BUFFER_OVERFLOW) { data.resize(bytes); continue; }
+    if (rc != NO_ERROR) break;
+    for (auto a = list; a && ip.empty(); a = a->Next) {
+      if (a->OperStatus != IfOperStatusUp || !a->FriendlyName ||
+          !wcsstr(a->FriendlyName, L"Tailscale")) continue;
+      for (auto it = a->FirstUnicastAddress; it && ip.empty(); it = it->Next)
+        ip = match(it->Address.lpSockaddr);
+    }
+    break;
+  }
+#elif !defined(__ANDROID__) || __ANDROID_API__ >= 24
+  ifaddrs* list = nullptr;
+  if (!getifaddrs(&list)) {
+    for (auto a = list; a && ip.empty(); a = a->ifa_next)
+      if (a->ifa_name && !strncmp(a->ifa_name, "tailscale", 9)) ip = match(a->ifa_addr);
+    freeifaddrs(list);
+  }
+#endif
+  return ip;
+}
+Status status() { std::lock_guard lock(mu); return info; }
+void set_options(unsigned flags) { options.store(flags); }
+void test_connection() {
+  std::lock_guard lock(mu);
+  if (enabled()) {
+    info.timeout = false;
+    info.ping_ms = -1;
+    probe();
+  }
+}
+void close_preview() {
+  std::lock_guard lock(mu);
+  if (enabled()) {
+#ifdef _WIN32
+    closesocket(fd);
+    WSACleanup();
+#else
+    close(fd);
+#endif
+    fd = invalid;
+  }
+  info = {};
+  requested = measured = {};
+}
 void init() {
+  if (enabled()) return;
   auto cfg = read_config();
   if (cfg.peer.empty()) return;
+  info.bind_error = true;
   cfg.local = resolve_local(cfg);
   if (!valid(cfg)) {
     log("lan: no valid local route for configured peer");
@@ -494,13 +615,18 @@ void init() {
   parse(cfg.local, local.sin_addr);
   parse(cfg.peer, peer.sin_addr);
   auto s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-  if (s == invalid)
+  if (s == invalid) {
+#ifdef _WIN32
+    WSACleanup();
+#endif
     return;
+  }
   bool ok = bind(s, reinterpret_cast<sockaddr *>(&local), sizeof local) == 0;
 #ifdef _WIN32
   u_long flag = 1;
   if (!ok || ioctlsocket(s, FIONBIO, &flag)) {
     closesocket(s);
+    WSACleanup();
     log("lan: bind failed");
     return;
   }
@@ -511,6 +637,7 @@ void init() {
     return;
   }
 #endif
+  info.bind_error = false;
   fd = s;
   log("lan: local=%s peer=%s UDP %u", cfg.local.c_str(), cfg.peer.c_str(),
       unsigned(port));
@@ -518,15 +645,11 @@ void init() {
 void poll() {
   if (!enabled())
     return;
-  std::shared_ptr<Room> r;
-  {
-    std::lock_guard lock(mu);
-    r = current.lock();
-  }
-  if (r) {
-    std::lock_guard lock(mu);
-    r->pump();
-  }
+  std::lock_guard lock(mu);
+  auto r = current.lock();
+  // Handle diagnostics before Local Wireless has been opened.
+  static Room idle;
+  (r ? *r : idle).pump();
 }
 std::shared_ptr<Service> service() {
   auto r = std::make_shared<Room>();

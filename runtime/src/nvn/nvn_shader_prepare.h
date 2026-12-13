@@ -2,7 +2,7 @@
 
 namespace nx::nvn {
 
-// Reads the local game-derived shader program catalog and creates native Vulkan pipelines once.
+// Prepare the full catalog once and rebuild live compute handles on subsequent desktop launches.
 void prepare_shader_catalog();
 
 }  // namespace nx::nvn

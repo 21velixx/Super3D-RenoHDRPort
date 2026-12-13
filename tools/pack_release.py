@@ -214,6 +214,7 @@ def pack_kit(kit, a):
             raise SystemExit("Windows: --toolchain (llvm-mingw) and --python (a CPython install) are needed")
         pack_toolchain(a.toolchain, os.path.join(kit, "toolchain"))
         site = a.site_packages or next(p for p in sys.path if p.endswith("site-packages"))
+        copy(os.path.join(REPO, "tools", "check_game_dll.py"), os.path.join(kit, "check_game_dll.py"))
         pack_python(a.python, site, os.path.join(kit, "python"))
         py = os.path.join(kit, "python", "python.exe")
     kit_id = subprocess.run([py, "-I", "-B", os.path.join(kit, "gamebuild.py"), "id"], capture_output=True, text=True,

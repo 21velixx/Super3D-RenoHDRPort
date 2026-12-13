@@ -91,7 +91,8 @@ NxGameLibBind open_library(const std::string& path, std::string& why, LibHandle*
     MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, w.data(), len);
     // Its own dependencies (libc++.dll, libunwind.dll) come from the program's folder, which Windows searches first.
     HMODULE m = LoadLibraryW(w.c_str());
-    if (!m && GetLastError() == ERROR_MOD_NOT_FOUND) {
+    DWORD load_error = m ? ERROR_SUCCESS : GetLastError();
+    if (!m && load_error == ERROR_MOD_NOT_FOUND) {
         // Fallback: if runtime DLLs aren't beside the exe (e.g. building from source), preload them from game-build/toolchain/bin.
         wchar_t exe_buf[MAX_PATH]{};
         const DWORD n = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
@@ -105,11 +106,16 @@ NxGameLibBind open_library(const std::string& path, std::string& why, LibHandle*
                     LoadLibraryW((tc_bin + dep).c_str());
                 }
                 m = LoadLibraryW(w.c_str());
+                if (!m) load_error = GetLastError();
             }
         }
     }
     if (!m) {
-        why = "Windows could not load it (error " + std::to_string(GetLastError()) + ")";
+        why = "Windows could not load it (error " + std::to_string(load_error) + ")";
+        if (load_error == ERROR_MOD_NOT_FOUND) {
+            why += ". The game DLL was found, but a required module may be missing. "
+                   "From the install folder run game-build\\python\\python.exe -I game-build\\check_game_dll.py";
+        }
         return nullptr;
     }
     auto bind = reinterpret_cast<NxGameLibBind>(reinterpret_cast<void*>(GetProcAddress(m, NX_GAMELIB_BIND_NAME)));

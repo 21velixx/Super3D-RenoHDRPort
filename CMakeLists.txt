@@ -107,6 +107,7 @@ if(NX_TESTS AND NOT ANDROID)
     add_test(NAME settings_service COMMAND settings_service_test)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME release_setup COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/release_setup_test.py")
         add_test(NAME compute_catalog COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/compute_catalog_test.py")
         execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import fontTools" RESULT_VARIABLE NX_FONTTOOLS_MISSING
                         OUTPUT_QUIET ERROR_QUIET)
@@ -475,7 +476,7 @@ else()
     if(MINGW)
         # LLVM-MinGW ships the XAudio2 2.9 import library under its SDK name. Its plain "xinput" is XInput 1.3 (the
         # DirectX 2010 redistributable, missing on a clean Windows); 1.4 ships with Windows 8 and later.
-        target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput1_4 xaudio2_9 ole32 psapi shell32 uuid winhttp ws2_32 secur32 crypt32 bcrypt)
+        target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput1_4 xaudio2_9 ole32 psapi shell32 uuid winhttp ws2_32 iphlpapi secur32 crypt32 bcrypt)
         if(NX_GAME_LIBRARY)
             # The game code library shares the C++ runtime with the host for LongJmp exceptions.
             get_filename_component(NX_MINGW_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
@@ -495,7 +496,7 @@ else()
             target_link_options(${NX_GAME} PRIVATE -static)
         endif()
     else()
-        target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput xaudio2 ole32 psapi winhttp ws2_32 secur32 crypt32 bcrypt)
+        target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput xaudio2 ole32 psapi winhttp ws2_32 iphlpapi secur32 crypt32 bcrypt)
     endif()
     if(WIN32)
         # GUI subsystem: no empty console window when starting Super3D.exe; logs still go to nx.log.

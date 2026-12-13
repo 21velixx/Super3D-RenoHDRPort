@@ -2286,7 +2286,7 @@ void network_tab(MenuContext& c) {
     const int lang = std::clamp(c.settings.language, 0, 12);
     ImGui::BeginChild("##lan_network", {0, c.height});
     ImGui::TextUnformatted("LAN / Tailscale");
-    lan::settings_panel(lang, ImGui::IsWindowAppearing());
+    lan::settings_panel(lang, ImGui::IsWindowAppearing(), screen_shown());
     ImGui::EndChild();
 }
 
@@ -2817,26 +2817,21 @@ void cheats_tab(MenuContext& c) {
     const CheatsLabels& cl = kCheatsLabels[lang];
     rows::begin("cheats", c.height);
     rows::section(cl.sec_cheats);
-    bool inf_time = s.cheat_inf_time;
-    if (rows::toggle(cl.inf_time_label, &inf_time, false, cl.inf_time_desc)) {
-        s.cheat_inf_time = inf_time;
-        settings_changed(true);
-    }
-    bool lives_999 = s.cheat_999_lives;
-    if (rows::toggle(cl.lives_999_label, &lives_999, false, cl.lives_999_desc)) {
-        s.cheat_999_lives = lives_999;
-        settings_changed(true);
-    }
-    bool max_green_stars = s.cheat_max_green_stars;
-    if (rows::toggle(cl.max_green_stars_label, &max_green_stars, false, cl.max_green_stars_desc)) {
-        s.cheat_max_green_stars = max_green_stars;
-        settings_changed(true);
-    }
-    bool invincibility = s.cheat_invincibility;
-    if (rows::toggle(cl.invincibility_label, &invincibility, false, cl.invincibility_desc)) {
-        s.cheat_invincibility = invincibility;
-        settings_changed(true);
-    }
+    // Block before matchmaking too, while keeping offline preferences intact.
+    const bool locked = lan::enabled();
+    if (locked) rows::page_note(lan::cheats_disabled_note(lang));
+    auto cheat = [locked](const char* label, bool& saved, const char* desc) {
+        bool value = !locked && saved;
+        if (locked) rows::disable_next();
+        if (rows::toggle(label, &value, false, desc) && !locked) {
+            saved = value;
+            settings_changed(true);
+        }
+    };
+    cheat(cl.inf_time_label, s.cheat_inf_time, cl.inf_time_desc);
+    cheat(cl.lives_999_label, s.cheat_999_lives, cl.lives_999_desc);
+    cheat(cl.max_green_stars_label, s.cheat_max_green_stars, cl.max_green_stars_desc);
+    cheat(cl.invincibility_label, s.cheat_invincibility, cl.invincibility_desc);
     rows::end();
 }
 

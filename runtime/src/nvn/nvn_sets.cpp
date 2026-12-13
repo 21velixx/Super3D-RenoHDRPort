@@ -2,6 +2,7 @@
 // per draw (gather_textures), the sets built from the bound state (build_sets) and bound (bind_sets), and the draw's
 // shared inputs. The replay's CPU shortcuts of docs/nvn/PERF-PLAN.md live here and in nvn_draw.cpp; NX_DRAW_SLOW
 // turns them off (draw_slow, nvn_draw_state.h). Everything here runs under the GPU lock, one draw at a time.
+#include "nvn_cpu_profile.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -438,6 +439,7 @@ void texture_for(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewI
 // declares anything in (usually two of the four) are neither allocated nor bound.
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout,
                 float target_scale) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Descriptors);
     Descriptors& d = g_sets;
     if (draw_slow(kSlowScratch))
         d = Descriptors{};
@@ -744,6 +746,7 @@ void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
 // Texture bindings of a program's stages and their handles, into g_textures. kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Textures);
     DrawTextures& t = g_textures;
     if (draw_slow(kSlowScratch))
         t = DrawTextures{};

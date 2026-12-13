@@ -1,6 +1,6 @@
 # Super3D
 
-[![Version](https://img.shields.io/badge/version-v0.7.0-e60012?style=flat-square)](https://github.com/vfjoo888/Super3D/releases)
+[![Version](https://img.shields.io/badge/version-v0.8.0-e60012?style=flat-square)](https://github.com/vfjoo888/Super3D/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-0078d4?style=flat-square)](#supported-platforms)
 [![Graphics](https://img.shields.io/badge/graphics-Vulkan%201.3-ac162c?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
@@ -41,11 +41,11 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 ### Controls, Camera & Online
 - **Mouse Camera, Touch Pointer & Keyboard Rebinding** — Smooth direct mouse camera control in both *3D World* and *Bowser's Fury*, customizable left/right click actions, optional **Right Stick touch pointer** (`R` + Right Stick with `R3` click and adjustable sensitivity), auto-hiding cursor after inactivity, and full keyboard movement (`WASD` / custom) + controller remapping with per-stick deadzones.
 - **Controller-Friendly Software Keyboard (`swkbd`)** — Built-in Switch-style on-screen keyboard navigable with both gamepad and mouse/keyboard, localized in 13 languages.
-- **Experimental two-player LAN** — In Launcher → Settings → LAN / Tailscale or F1 → Network, enter your friend's private LAN or Tailscale IPv4. Leave your own address blank for automatic routing, save, then start or restart the game. Both players must configure each other and use Local Wireless. Tailscale must already be connected on both PCs. Use only on trusted networks. UDP 39822 handles discovery, gameplay uses additional game ports.
+- **Experimental two-player LAN** — In Launcher → Settings → LAN / Tailscale or F1 → Network, enter your friend's private LAN or Tailscale IPv4. Leave your own address blank for automatic routing, save, then start or restart the game. Both players must configure each other and use Local Wireless. Tailscale must already be connected on both PCs. Use only on trusted networks. Both launchers can now test the connection after saving. **Test connection** checks UDP 39822 only. Gameplay also uses UDP 12345. The LAN indicator shows round-trip time during a session. All four F1 cheats and the launcher options **Wii U movement**, **360° analog movement** and **Disable Depth of Field** are disabled as soon as LAN is active, even before joining a room. Disable LAN and restart to restore your offline cheat preferences.
 
 ### Gameplay, Cheats & QoL
 - **In-Game Overlay (`F1`)** — Dear ImGui menu (`13` languages) for display, graphics, audio, controller remapping, performance metrics, and speedrun timer.
-- **Built-in Cheats & Physics Tweaks** — **Inf time**, **999 lives**, **Max green stars (380)**, **Invincibility**, **Disable Depth of Field**, **360° analog movement**, **Wii U physics**, **Camera speed**, and **FOV scale** (use matching gameplay settings to reduce the risk of desync).
+- **Built-in Cheats & Physics Tweaks** — **Inf time**, **999 lives**, **Max green stars (380)**, **Invincibility**, **Disable Depth of Field**, **360° analog movement**, **Wii U physics**, **Camera speed**, and **FOV scale**.
 - **Profiles & Emulator Save Import** — Multiple user profiles with automatic save detection (`GameData.bin`) from Eden, Ryujinx, Ryubing, Yuzu, Sudachi, Suyu, and Citron.
 - **Polished Windows Experience** — Native GUI application (no background console window), clear fatal-error dialogs, and automatic runtime DLL discovery.
 
@@ -82,7 +82,7 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 
 ## How to Install
 
-1. Download the latest release archive from **GitHub Releases** (e.g., `Super3D-v0.7.0-Windows-x64.zip` on Windows, or the Linux release) and extract it to a folder — or install Super3D directly via **RecompLauncher**.
+1. Download the latest release archive from **GitHub Releases** (e.g., `Super3D-v0.8.0-Windows-x64.zip` on Windows, or the Linux release) and extract it to a folder — or install Super3D directly via **RecompLauncher**.
 2. Launch `Super3D-launcher.exe` (Windows) or the Linux AppImage.
 3. Open the **Game files** tab and select your legal dump of *Super Mario 3D World + Bowser's Fury* (`v1.0.0` or `v1.2.2`, `ExeFS` + `RomFS`) so the launcher can extract and prepare the game data and shaders.
 4. Click **Play**.
@@ -125,3 +125,11 @@ Then prepare your game data (ExeFS + RomFS) using `tools/setup_game.py` or the b
 ## License
 
 This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
+
+
+### Troubleshooting and profiling
+
+- **Windows error 126** — From the extracted release folder, run `game-build\python\python.exe -I game-build\check_game_dll.py`. For a custom data folder, append `--data-root "D:\My Super3D data"`. This checks imported DLLs without executing the game library.
+- **Vulkan compatibility** — Intel desktop GPUs use static uniform buffers with pipelined submissions. NVIDIA keeps dynamic buffers by default. Try `NX_NVIDIA_STATIC_UBO=1` for driver issues. The first launch after switching may rebuild graphics pipelines.
+- **Renderer CPU timings** — Set `NX_REPLAY_PROFILE=1` before launch. Look for `replay CPU phase` in `nx.log` after 600 frames. Draw and compute totals include nested phases, so do not sum them.
+- **LAN** — Use matching builds. The connection test requires both launchers or games to be open with each other configured. Copy your IP with the button next to the resolved address. A successful ping does not guarantee that the gameplay port is reachable.

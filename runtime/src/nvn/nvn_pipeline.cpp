@@ -1,5 +1,6 @@
 // Pipelines and sampled resources (nvn_pipeline.h). Everything is cached for the life of the process: layouts by
 // their bindings, pipelines by their full state, samplers by their state, views by (image, type).
+#include "nvn_cpu_profile.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -532,17 +533,24 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
             vb.stageFlags |= stage_bit(s->stage);
         }
     ProgramLayout pl;
-    // On by default everywhere except macOS/MoltenVK (NX_DYNAMIC_UBO=0/1 overrides): on the Mac (MoltenVK) every
-    // frame came out black and the GPU hung a few thousand frames in (2026-10-01), cause not found yet.
+    // Intel needs static UBOs for pipelined replay. Preserve NVIDIA defaults
+    // unless the user opts into the static-buffer compatibility workaround.
     static const uint32_t max_dynamic = [] {
         const char* e = std::getenv("NX_DYNAMIC_UBO");
-#if !defined(__APPLE__)
         if (e && e[0] == '0') return 0u;
-#else
-        if (!e || e[0] != '1') return 0u;
-#endif
         VkPhysicalDeviceProperties p{};
         p_vkGetPhysicalDeviceProperties(vk_physical(), &p);
+        const bool explicit_on = e && e[0] == '1';
+#if defined(__APPLE__)
+        if (!explicit_on) return 0u;
+#elif !defined(__ANDROID__)
+        const char* workaround = std::getenv("NX_NVIDIA_STATIC_UBO");
+        if (!explicit_on && (p.vendorID == 0x8086 ||
+            (p.vendorID == 0x10de && workaround && workaround[0] == '1'))) {
+            log("nvn/vk: static UBO compatibility mode (vendor %04x)", p.vendorID);
+            return 0u;
+        }
+#endif
         log("nvn/vk: uniform buffers bound with dynamic offsets (up to %u per layout)",
             p.limits.maxDescriptorSetUniformBuffersDynamic);
         return p.limits.maxDescriptorSetUniformBuffersDynamic;
@@ -1110,6 +1118,7 @@ void gpl_log() {
 }
 
 VkPipeline graphics_pipeline(const PipelineKey& draw_key, const ProgramLayout& layout, bool may_skip) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Pipeline);
     if (!draw_key.vs || draw_key.vs->hash.size() != 16 || (draw_key.fs && draw_key.fs->hash.size() != 16))
         return VK_NULL_HANDLE;
     // GPL dynamic mode: the state the draw sets on the command buffer is not part of the pipeline.
@@ -1479,19 +1488,30 @@ VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
 }
 
 VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgramLayout& layout) {
-    static std::map<std::pair<const ShaderInfo*, VkPipelineLayout>, VkPipeline> cache;
-    auto& p = cache[{cs, layout.layout}];
+    using Key = std::tuple<const ShaderInfo*, VkPipelineLayout, uint32_t>;
+    static std::map<Key, VkPipeline> cache;
+    auto& p = cache[{cs, layout.layout, int_texture_generation(cs)}];
     if (!p) {
+        const uint64_t start = plat::monotonic_ns();
+        if (VkPipeline ready = prepared_compute(cs, layout)) {
+            log("nvn/vk: compute reuse %s (%.3f ms)", cs->hash.c_str(), double(plat::monotonic_ns() - start) / 1e6);
+            return p = ready;
+        }
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
         ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
         ci.stage.module = module_of(cs);
+        if (!ci.stage.module || !layout.layout) return VK_NULL_HANDLE;
         ci.stage.pName = "main";
         ci.layout = layout.layout;
         if (p_vkCreateComputePipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &p) != VK_SUCCESS) {
             log("nvn/vk: compute pipeline for %s failed", cs->hash.c_str());
             p = VK_NULL_HANDLE;
-        } else note_pipeline_cache_changed();
+        } else {
+            const uint64_t elapsed = plat::monotonic_ns() - start;
+            note_pipeline_created(elapsed);
+            log("nvn/vk: compute created on demand %s (%.3f ms)", cs->hash.c_str(), double(elapsed) / 1e6);
+        }
     }
     return p;
 }

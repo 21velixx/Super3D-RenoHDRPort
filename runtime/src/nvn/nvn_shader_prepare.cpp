@@ -188,7 +188,16 @@ VkFormat io_format(const ShaderIo& io, bool attachment) {
     return f[n];
 }
 
-bool warm_compute(const ShaderInfo* cs, const ProgramLayout& layout, VkShaderModule module) {
+// Catalog and live ShaderInfo pointers and pipeline layouts are distinct. Retain the handles
+// for the device lifetime, and check shader contents and layout compatibility on first use.
+struct PreparedCompute {
+    const ShaderInfo* shader;
+    const ProgramLayout* layout;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+};
+std::multimap<std::string, PreparedCompute> g_prepared_compute;
+
+bool warm_compute(const ShaderInfo* cs, const ProgramLayout& layout, VkShaderModule module, PreparedCompute* slot) {
     if (!module) return false;
     VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -204,7 +213,8 @@ bool warm_compute(const ShaderInfo* cs, const ProgramLayout& layout, VkShaderMod
         return false;
     }
     note_pipeline_cache_changed();
-    p_vkDestroyPipeline(vk_device(), pipeline, nullptr);
+    if (slot) slot->pipeline = pipeline;
+    else p_vkDestroyPipeline(vk_device(), pipeline, nullptr);
     return true;
 }
 
@@ -375,6 +385,22 @@ void write_marker(const std::string& path, uint64_t fingerprint, uint64_t attemp
 
 }  // namespace
 
+VkPipeline prepared_compute(const ShaderInfo* cs, const ProgramLayout& layout) {
+    if (int_texture_generation(cs)) return VK_NULL_HANDLE;
+    const auto range = g_prepared_compute.equal_range(cs->hash);
+    for (auto it = range.first; it != range.second; ++it) {
+        const auto& item = it->second;
+        const ShaderInfo& src = *item.shader;
+        if (!item.pipeline || src.control.shared_size != cs->control.shared_size ||
+            !std::equal(std::begin(src.local_size), std::end(src.local_size), cs->local_size) ||
+            item.layout->dynamic != layout.dynamic ||
+            !std::equal(std::begin(layout.sets), std::end(layout.sets), item.layout->sets) ||
+            src.spirv != cs->spirv) continue;
+        return item.pipeline;
+    }
+    return VK_NULL_HANDLE;
+}
+
 void prepare_shader_catalog() {
     if (std::getenv("NX_SHADER_PRECOMPILE") && std::strcmp(std::getenv("NX_SHADER_PRECOMPILE"), "0") == 0) return;
     std::vector<StageRec> stages;
@@ -394,7 +420,22 @@ void prepare_shader_catalog() {
                   gpl ? "gpl_" : "", uw_fragcoord_x_on() ? "uw_" : "",
                   props.vendorID, props.deviceID, props.driverVersion, (unsigned long long)fingerprint);
     const std::string marker = plat::data_root() + marker_name;
-    if (marker_exists(marker)) return;
+    const bool warm_start = marker_exists(marker);
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    constexpr bool retain = true;
+#else
+    constexpr bool retain = false;
+#endif
+    if (warm_start && !retain) return;
+    if (warm_start) {
+        // Never rebuild the graphics catalog just to repopulate live compute handles.
+        programs.clear();
+        for (uint32_t i = 0; i < stages.size(); ++i)
+            if (stages[i].stage == ShaderStage::Compute) programs.push_back(ProgramRec{{i}});
+        if (programs.empty()) return;
+    }
+
+
 
     const uint64_t total = programs.size();
     const bool prep_trace = std::getenv("NX_PREP_TRACE") != nullptr;
@@ -489,11 +530,15 @@ void prepare_shader_catalog() {
                 return i < stages.size() && stages[i].stage == ShaderStage::Compute;
             });
             const VkShaderModule module = get_module(index, 0);
-            batch.push_back([cs, layout, module, trace_this, prog_idx, total, &compiled, &failed] {
+            // Only the GPU thread inserts nodes. Each job writes its own stable map element.
+            PreparedCompute* slot = nullptr;
+            if (retain && layout_stages.size() == 1 && module && layout->layout)
+                slot = &g_prepared_compute.emplace(cs->hash, PreparedCompute{cs, layout})->second;
+            batch.push_back([cs, layout, module, slot, trace_this, prog_idx, total, &compiled, &failed] {
                 if (trace_this)
                     log("nvn/vk: precompile [%llu/%llu] cs=%s", (unsigned long long)prog_idx,
                         (unsigned long long)total, cs->hash.c_str());
-                (warm_compute(cs, *layout, module) ? compiled : failed)++;
+                (warm_compute(cs, *layout, module, slot) ? compiled : failed)++;
             });
         } else if (vs && (!fs || fs->stage == ShaderStage::Fragment)) {
             uint32_t vi = UINT32_MAX, fi = UINT32_MAX;
@@ -541,9 +586,34 @@ void prepare_shader_catalog() {
             if (info) catalog.insert(info.get());
         release_modules(catalog);
     }
-    pipeline_cache_save();
+    if (retain) {
+        if (std::getenv("NX_VERIFY_COMPUTE_REUSE")) {
+            // Exercise live lookup with distinct ShaderInfo identities. Keep copies
+            // alive because program_layout caches pointers for the device lifetime.
+            static std::vector<std::unique_ptr<ShaderInfo>> copies;
+            size_t hits = 0, rejected = 0;
+            for (const auto& [hash, item] : g_prepared_compute) {
+                if (!item.pipeline) continue;
+                auto& copy = copies.emplace_back(std::make_unique<ShaderInfo>(*item.shader));
+                const auto& layout = program_layout({copy.get()});
+                hits += compute_pipeline(copy.get(), layout) == item.pipeline;
+                ShaderInfo incompatible = *copy;
+                incompatible.local_size[0] ^= 1u;
+                rejected += !prepared_compute(&incompatible, layout);
+            }
+            log("nvn/vk: compute self-test: %zu reused, %zu incompatible rejected, %zu tested",
+                hits, rejected, copies.size());
+        }
+        size_t ready = 0;
+        for (const auto& entry : g_prepared_compute) ready += entry.second.pipeline != VK_NULL_HANDLE;
+        log("nvn/vk: compute prewarm: %zu ready, compute-only %d, preparation %.1f ms", ready, int(warm_start),
+            double(plat::monotonic_ns() - prep_start) / 1e6);
+    }
+    if (!warm_start) {
+        pipeline_cache_save();
+        write_marker(marker, fingerprint, attempted, compiled.load());
+    }
     if (deferred) log("nvn/vk: %llu startup pipelines deferred to first use", (unsigned long long)deferred);
-    write_marker(marker, fingerprint, attempted, compiled.load());
     prep_progress(compiled.load() + failed.load() + deferred, total, false, 0);
     log("nvn/vk: startup shader preparation finished: %llu/%llu programs compiled, %llu failed, in %.1f s",
         (unsigned long long)compiled.load(), (unsigned long long)total, (unsigned long long)failed.load(),

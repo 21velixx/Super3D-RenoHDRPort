@@ -506,7 +506,12 @@ bool high_fps_interp_enabled() {
 }
 
 void hook_proc_frame(CPU& c) {
-    lan::poll();
+    if (lan::enabled()) {
+        lan::set_options(unsigned(overlay::cheat_inf_time()) | (unsigned(overlay::cheat_999_lives()) << 1) |
+                         (unsigned(overlay::cheat_max_green_stars()) << 2) | (unsigned(overlay::cheat_invincibility()) << 3) |
+                         (unsigned(overlay::wiiu_physics()) << 4) | (unsigned(overlay::analog_360()) << 5));
+        lan::poll();
+    }
     const uint64_t now = plat::monotonic_ns();
     if (!high_fps_interp_enabled()) {
         if (g_interp_was_enabled) {

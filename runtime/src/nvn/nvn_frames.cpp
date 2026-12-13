@@ -434,18 +434,8 @@ bool pipelined() {
         state.store(on ? 1 : 0, std::memory_order_release);
         return on;
     }
-#ifdef _WIN32
-    if (!vk_physical()) return false;
-    VkPhysicalDeviceProperties props{};
-    p_vkGetPhysicalDeviceProperties(vk_physical(), &props);
-    // On Windows, Intel GPUs (e.g. Iris Xe) jump back and forth between current and previous frames with
-    // async/pipelined submits; default to synchronous there unless NX_PIPELINED=1 or NX_ASYNC_GPU=1 overrides it.
-    const bool on = props.vendorID != 0x8086;
-    if (!on) log("nvn/vk: Intel GPU detected on Windows: synchronous submits by default (NX_PIPELINED=1 to override)");
-#else
-    // On Linux (Mesa ANV) and other platforms, pipelined submits work normally and avoid serializing CPU replay + GPU fence waits.
+    // Intel uses static uniform buffers by default to avoid reusing dynamic offsets in flight.
     const bool on = true;
-#endif
     state.store(on ? 1 : 0, std::memory_order_release);
     return on;
 }

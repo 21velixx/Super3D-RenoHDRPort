@@ -3,6 +3,7 @@
 // the submit's upload buffer: the replay runs right when the game submits and is waited for, so the memory holds
 // what the GPU would have read. Render targets become a dynamic-rendering pass, begun at the first draw and ended
 // before any transfer.
+#include "nvn_cpu_profile.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -366,6 +367,7 @@ uint64_t g_dump_draws = 0, g_dump_request = 0;
 // DispatchCompute: the bound program's compute stage over (x, y, z) groups, outside render passes, then a barrier
 // so what it wrote is visible to what follows.
 void dispatch(VkCommandBuffer cb, const Cmd& c) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Compute);
     static const bool off = std::getenv("NX_NO_COMPUTE") != nullptr;  // debug: skip compute dispatches
     if (off) return;
     const auto* shaders = program_shaders(g_state.program);
@@ -424,6 +426,7 @@ void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
 }
 
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Draw);
     struct AspectFlags {
         uint64_t frame = UINT64_MAX;
         bool flower = false, card = false, align = false, detail = false, markers = false, settings = false, alt = false;

@@ -2088,7 +2088,7 @@ void page_settings() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {26 * g_k, 22 * g_k});
     bool visible = true;
     if (ImGui::BeginPopupModal("LAN / Tailscale", &visible, ImGuiWindowFlags_AlwaysAutoResize)) {
-        lan::settings_panel(lang, ImGui::IsWindowAppearing());
+        lan::settings_panel(lang, ImGui::IsWindowAppearing(), true);
         if (ImGui::Button("OK")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
@@ -2308,13 +2308,18 @@ void page_cheats() {
     const CheatsPageText& ct = kCheatsPageText[lang];
     rows::begin("##cheats", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtCheats));
+    const bool locked = lan::enabled();
+    if (locked) rows::page_note(lan::cheats_disabled_note(lang));
     bool wiiu = overlay::wiiu_physics();
+    if (locked) rows::disable_next();
     if (rows::toggle(ct.wiiu_label, &wiiu, false, ct.wiiu_desc))
         overlay::set_wiiu_physics(wiiu);
     bool a360 = overlay::analog_360();
+    if (locked) rows::disable_next();
     if (rows::toggle(ct.analog_label, &a360, false, ct.analog_desc))
         overlay::set_analog_360(a360);
     bool disable_dof = overlay::cheat_disable_dof();
+    if (locked) rows::disable_next();
     if (rows::toggle(ct.disable_dof_label, &disable_dof, false, ct.disable_dof_desc))
         overlay::set_cheat_disable_dof(disable_dof);
     rows::end();
@@ -3044,9 +3049,16 @@ void run() {
     else if (g->status.ready == Ready::Rebuild && g->pair_info.state == PairState::Compatible)
         g->page = PageFiles, start_setup();
     uint64_t frames = 0;
+    std::string lan_root;
     test_pad_start();  // (NX_TEST_PAD: a scripted controller, launcher/test_pad.h)
     for (;;) {
         const uint64_t t0 = plat::monotonic_ns();
+        if (lan_root != plat::data_root()) {
+            lan::close_preview();
+            lan_root = plat::data_root();
+            lan::init();
+        }
+        lan::poll();
         test_pad_frame(frames);
         plat::PadState pad{};
         plat::read_pad(pad);  // (feeds the overlay's controller navigation: overlay::filter_pad)
@@ -3072,6 +3084,8 @@ void run() {
         if (g->play && !g->job.running) {
             refresh_status();
             if (g->status.ready == Ready::Yes) {
+                lan::close_preview();
+                lan_root.clear();
                 if (!is_sm3dw() && overlay::game_language() >= 16 && g->status.installed_version != "1.2.1") {
                     g->play = false;
                     g->open_lang_warning = true;

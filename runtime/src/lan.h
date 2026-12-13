@@ -14,7 +14,16 @@ Config read_config();
 bool save_config(const Config &);
 bool valid(const Config &);
 std::string resolve_local(const Config &);
+struct Status {
+  int ping_ms = -1;
+  bool testing = false, mismatch = false, timeout = false, bind_error = false, paired = false;
+};
+Status status();
+void set_options(unsigned flags);
+void test_connection();
+std::string tailscale_ip();
 void init();
+void close_preview();
 bool enabled();
 bool connected();
 uint32_t local_be();

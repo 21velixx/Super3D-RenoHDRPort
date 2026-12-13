@@ -22,7 +22,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "overlay/overlay_internal.h"
 #include "overlay/overlay_ui.h"
 #include "discord_rpc.h"
-#include "lan.h"
+#include "lan_settings.h"
 
 namespace nx::overlay {
 
@@ -432,16 +432,18 @@ void set_low_vram_profile(bool on) {
     settings_changed(true);
 }
 
-bool wiiu_physics() { return g_settings.wiiu_physics; }
+bool wiiu_physics() { return g_settings.wiiu_physics && !lan::enabled(); }
 
 void set_wiiu_physics(bool on) {
+    if (lan::enabled()) return;
     g_settings.wiiu_physics = on;
     settings_changed(true);
 }
 
-bool analog_360() { return g_settings.analog_360; }
+bool analog_360() { return g_settings.analog_360 && !lan::enabled(); }
 
 void set_analog_360(bool on) {
+    if (lan::enabled()) return;
     g_settings.analog_360 = on;
     settings_changed(true);
 }
@@ -449,13 +451,14 @@ void set_analog_360(bool on) {
 bool stick_touch_pointer() { return g_settings.stick_touch_pointer; }
 int stick_touch_sensitivity() { return std::clamp(g_settings.stick_touch_sensitivity, 25, 300); }
 
-bool cheat_inf_time() { return g_settings.cheat_inf_time; }
-bool cheat_999_lives() { return g_settings.cheat_999_lives; }
-bool cheat_max_green_stars() { return g_settings.cheat_max_green_stars; }
-bool cheat_invincibility() { return g_settings.cheat_invincibility; }
-bool cheat_disable_dof() { return g_settings.cheat_disable_dof; }
+bool cheat_inf_time() { return g_settings.cheat_inf_time && !lan::enabled(); }
+bool cheat_999_lives() { return g_settings.cheat_999_lives && !lan::enabled(); }
+bool cheat_max_green_stars() { return g_settings.cheat_max_green_stars && !lan::enabled(); }
+bool cheat_invincibility() { return g_settings.cheat_invincibility && !lan::enabled(); }
+bool cheat_disable_dof() { return g_settings.cheat_disable_dof && !lan::enabled(); }
 
 void set_cheat_disable_dof(bool on) {
+    if (lan::enabled()) return;
     g_settings.cheat_disable_dof = on;
     settings_changed(true);
 }
@@ -640,7 +643,7 @@ void speedrun_tick(double game_seconds, double wall_seconds, bool game_paused) {
 }
 
 bool frame_wanted() {
-    return g_open || g_screen.load() || g_metrics || speedrun_timer_wanted() || g_input_frames > 0 || g_fading ||
+    return lan::connected() || g_open || g_screen.load() || g_metrics || speedrun_timer_wanted() || g_input_frames > 0 || g_fading ||
            progress_wanted() || ui::notices_active();
 }
 
@@ -730,6 +733,25 @@ ImDrawData* build_frame(uint32_t w, uint32_t h) {
     g_fading = !open && reveal > 0.0f;
     const ScreenFn screen = g_screen.load();
     if (screen) screen(float(w), float(h));  // under the menu, which the screen can open (its Settings)
+    if (!screen && lan::enabled()) {
+        const auto st = lan::status();
+        const auto& labels = lan::net_text(g_settings.language);
+        static bool warned = false, timed_out = false;
+        if (!timed_out && st.timeout) ui::notify(labels.timeout);
+        timed_out = st.timeout;
+        if (!warned && st.paired && st.mismatch) ui::notify(labels.different);
+        warned = st.paired && st.mismatch;
+        if (lan::connected() && !open && !progress_wanted()) {
+            char label[144];
+            if (st.paired && st.ping_ms >= 0) std::snprintf(label, sizeof label, "LAN  %d ms", st.ping_ms);
+            else std::snprintf(label, sizeof label, "LAN  %s", st.paired ? "..." : labels.waiting);
+            const auto size = ImGui::CalcTextSize(label);
+            ImVec2 pos{float(w) - size.x - 26, 18};
+            auto* dl = ImGui::GetForegroundDrawList();
+            dl->AddRectFilled({pos.x - 9, pos.y - 5}, {float(w) - 17, pos.y + size.y + 5}, IM_COL32(10,18,26,202), 7);
+            dl->AddText(pos, st.paired ? IM_COL32(128,244,185,255) : IM_COL32(255,215,132,255), label);
+        }
+    }
     if (progress_wanted()) draw_progress(float(h));
     if (g_settings.metrics_enabled && !progress_wanted() && !screen) draw_metrics(float(h));  // (no game frames to measure yet)
     if (speedrun_timer_wanted() && !progress_wanted() && !screen) draw_speedrun_timer(float(h));

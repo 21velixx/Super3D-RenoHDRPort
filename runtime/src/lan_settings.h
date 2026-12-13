@@ -3,8 +3,30 @@
 #include "lan.h"
 #include "platform.h"
 #include <cstdio>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <SDL3/SDL_clipboard.h>
+#endif
 
 namespace nx::lan {
+inline const char* cheats_disabled_note(int lang) {
+    static constexpr const char* notes[] = {
+        "Cheats are disabled while LAN is active.",
+        "I trucchi sono disabilitati quando la LAN è attiva.",
+        "Bei aktivem LAN sind Cheats deaktiviert.",
+        "Les codes de triche sont désactivés en mode LAN.",
+        "Los trucos están desactivados en modo LAN.",
+        "LAN이 활성화되면 치트를 사용할 수 없습니다.",
+        "LAN有効時はチートを使用できません。",
+        "تُعطّل الغشّات عند تفعيل الشبكة المحلية.",
+        "При включённой локальной сети читы отключены.",
+        "LAN etkinken hileler devre dışıdır.",
+        "Cheats zijn uitgeschakeld als LAN actief is.",
+        "启用局域网时无法使用作弊功能。",
+        "啟用區域網路時無法使用作弊功能。"
+    };
+    return notes[lang];
+}
+
 struct Labels {
     const char *peer, *local, *save, *disable, *help, *saved, *error;
 };
@@ -27,14 +49,37 @@ inline const Labels& labels(int lang) {
     return text[lang >= 0 && lang < 13 ? lang : 0];
 }
 
-inline void settings_panel(int lang, bool reset = false) {
+struct NetworkText { const char *copy, *test, *ready, *timeout, *failed, *different, *waiting; };
+inline const NetworkText& net_text(int lang) {
+    static const NetworkText translations[] = {
+        {"Copy my IP","Test connection","Ready","Peer timed out. Check both IPs and UDP 39822.","Cannot open LAN. Check the interface and port.","Different cheats or physics settings. Match them to avoid desync.","Waiting for peer"},
+        {"Copia il mio IP","Prova connessione","Pronto","Nessuna risposta. Controlla gli IP e la porta UDP 39822.","LAN non disponibile. Controlla interfaccia e porta.","Trucchi o fisica diversi. Allineateli per evitare desincronizzazioni.","In attesa del compagno"},
+        {"IP kopieren","Verbindung testen","Bereit","Zeitüberschreitung. IPs und UDP 39822 prüfen.","LAN nicht verfügbar. Schnittstelle und Port prüfen.","Cheats oder Physik unterscheiden sich.","Warten auf Mitspieler"},
+        {"Copier mon IP","Tester la connexion","Prêt","Délai dépassé. Vérifiez les IP et UDP 39822.","LAN indisponible. Vérifiez le réseau et le port.","Les codes ou la physique diffèrent.","En attente du joueur"},
+        {"Copiar mi IP","Probar conexión","Listo","Sin respuesta. Comprueba las IP y UDP 39822.","LAN no disponible. Revisa la interfaz y el puerto.","Trucos o física diferentes.","Esperando jugador"},
+        {"내 IP 복사","연결 테스트","준비 완료","응답 없음. IP와 UDP 39822를 확인하세요.","LAN 연결 오류. 포트와 네트워크를 확인하세요.","치트 또는 물리 설정이 다릅니다.","상대 대기 중"},
+        {"IPをコピー","接続テスト","準備完了","応答なし。IPとUDP 39822を確認してください。","LAN接続エラー。ポートと設定を確認してください。","チートまたは物理設定が異なります。","相手を待っています"},
+        {"نسخ عنواني","اختبار الاتصال","جاهز","لا استجابة. تحقق من العناوين ومنفذ UDP 39822.","تحقق من الشبكة والمنفذ.","إعدادات الغش أو الفيزياء مختلفة.","انتظار اللاعب"},
+        {"Копировать IP","Проверить связь","Готово","Нет ответа. Проверьте IP и UDP 39822.","Проверьте сетевой интерфейс и порт.","Различаются читы или физика.","Ожидание игрока"},
+        {"IP kopyala","Bağlantıyı dene","Hazır","Yanıt yok. IP ve UDP 39822 kontrol edin.","LAN açılamadı. Ağı ve bağlantı noktasını kontrol edin.","Hile veya fizik ayarları farklı.","Oyuncu bekleniyor"},
+        {"IP kopiëren","Verbinding testen","Gereed","Geen antwoord. Controleer IP en UDP 39822.","Controleer netwerk en poort.","Cheats of fysica verschillen.","Wachten op speler"},
+        {"复制我的 IP","测试连接","就绪","无响应。请检查 IP 和 UDP 39822。","请检查网络接口和端口。","作弊或物理设置不同。","等待玩家"},
+        {"複製我的 IP","測試連線","就緒","沒有回應。請檢查 IP 和 UDP 39822。","請檢查網路介面和連接埠。","作弊或物理設定不同。","等待玩家"}
+    };
+    return translations[lang >= 0 && lang < 13 ? lang : 0];
+}
+inline void settings_panel(int lang, bool reset = false, bool launcher = false) {
     static std::string root;
     static char local[16]{}, peer[16]{};
     static int result = 0;
-    static std::string resolved;
+    static std::string resolved, vpn;
+    static bool dirty = false;
+    const auto& net = net_text(lang);
     const auto& l = labels(lang);
     if (reset || root != plat::data_root()) {
         root = plat::data_root();
+        vpn = tailscale_ip();
+        dirty = false;
         const auto cfg = read_config();
         std::snprintf(local, sizeof local, "%s", cfg.local.c_str());
         std::snprintf(peer, sizeof peer, "%s", cfg.peer.c_str());
@@ -48,25 +93,58 @@ inline void settings_panel(int lang, bool reset = false) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::InputText(id, value, sizeof value, ImGuiInputTextFlags_CharsDecimal)) {
             result = 0;
+            dirty = true;
             resolved.clear();
         }
     };
     input(l.peer, "##lan_peer", peer);
     input(l.local, "##lan_local", local);
+    bool saved = false;
     if (ImGui::Button(l.save)) {
         const Config config{local, peer};
         resolved = resolve_local(config);
-        result = !resolved.empty() && save_config(config) ? 1 : -1;
+        saved = !resolved.empty() && save_config(config);
+        result = saved ? 1 : -1;
     }
     ImGui::SameLine();
     if (ImGui::Button(l.disable)) {
         result = save_config({}) ? 1 : -1;
         if (result == 1) {
+            saved = true;
             local[0] = peer[0] = 0;
             resolved.clear();
         }
     }
-    if (!resolved.empty()) ImGui::Text("%s: %s", l.local, resolved.c_str());
-    if (result) ImGui::TextWrapped("%s", result > 0 ? l.saved : l.error);
+    if (saved) {
+        dirty = false;
+        if (launcher) { close_preview(); init(); }
+    }
+    const auto st = status();
+    if (result < 0 || (result > 0 && !launcher)) ImGui::TextWrapped("%s", result > 0 ? l.saved : l.error);
+    if (!vpn.empty()) ImGui::Text("Tailscale: %s", vpn.c_str());
+    const auto& ip = resolved.empty() ? vpn : resolved;
+    if (!ip.empty()) {
+        if (ImGui::Button(net.copy)) {
+#if defined(__linux__) && !defined(__ANDROID__)
+            SDL_SetClipboardText(ip.c_str());
+#else
+            ImGui::SetClipboardText(ip.c_str());
+#endif
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(ip.c_str());
+    }
+    if (st.bind_error) ImGui::TextWrapped("%s", net.failed);
+    if (enabled() && !dirty && !(result > 0 && !launcher)) {
+        ImGui::BeginDisabled(st.testing);
+        if (ImGui::Button(net.test)) test_connection();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (st.timeout) ImGui::TextUnformatted("—");
+        else if (st.ping_ms >= 0) ImGui::Text("LAN  %d ms", st.ping_ms);
+        else ImGui::TextUnformatted(st.testing ? "..." : net.ready);
+        if (st.timeout) ImGui::TextWrapped("%s", net.timeout);
+        if (st.mismatch && st.paired) ImGui::TextWrapped("%s", net.different);
+    }
 }
 } // namespace nx::lan

@@ -151,6 +151,8 @@ bool drop_unused_cull_distance(const std::vector<uint32_t>& in, std::vector<uint
 // null; `unwritten` as default_unwritten_inputs). `int_inputs` gets whether patch_int_inputs changed it.
 std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, uint32_t unwritten, bool* int_inputs);
 
+// Published on the GPU thread after catalog workers finish. Returns null for a variant mismatch.
+VkPipeline prepared_compute(const ShaderInfo* cs, const ProgramLayout& layout);
 VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgramLayout& layout);
 
 // `game_anisotropy`: without the player's forced anisotropic filtering (for render targets, nvn_sets.cpp).
