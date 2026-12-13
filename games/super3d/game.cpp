@@ -732,7 +732,9 @@ void apply_camera_sensitivity() {
     if (s_last_pct == pct) return;
     s_last_pct = pct;
     const float mult = (pct <= 100) ? (float(pct) / 100.0f) : (1.0f + float(pct - 100) * 0.03f);
-    const float fast[5] = {1.76f * mult, 2.88f * mult, 4.00f * mult, 5.08f * mult, 6.20f * mult};
+    // Keep 3D World's original stick speed at 100% and leave its angle lerp intact.
+    // Direct mouse input already updates both target and current angles.
+    const float speed[5] = {0.44f * mult, 0.72f * mult, 1.00f * mult, 1.27f * mult, 1.55f * mult};
     const float bf_fast[3] = {1.30f * mult, 1.80f * mult, 2.30f * mult};
 #ifdef _WIN32
     DWORD old_prot = 0;
@@ -742,15 +744,15 @@ void apply_camera_sensitivity() {
     }
 #endif
     for (size_t i = 0; i < 5; ++i) {
-        st<float>(g_main_base + g_off->camera_speed_ro + i * 4, fast[i]);
-        st<float>(g_main_base + g_off->camera_speed_ro + 20 + i * 4, fast[i]);
+        st<float>(g_main_base + g_off->camera_speed_ro + i * 4, speed[i]);
+        st<float>(g_main_base + g_off->camera_speed_ro + 20 + i * 4, speed[i]);
     }
     if (g_off->bf_camera_speed_ro) {
         for (size_t i = 0; i < 3; ++i) {
             st<float>(g_main_base + g_off->bf_camera_speed_ro + i * 4, bf_fast[i]);
         }
     }
-    log("sm3dw: camera_sensitivity=%d%% (mult=%.2f, bf=%.2f, s2=%.2f)", pct, mult, bf_fast[1], fast[2]);
+    log("sm3dw: camera_sensitivity=%d%% (mult=%.2f, bf=%.2f, s2=%.2f)", pct, mult, bf_fast[1], speed[2]);
 }
 
 uint64_t g_bf_cam = 0;
@@ -1369,38 +1371,6 @@ bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
     return true;
 }
 
-void patch_camera_constants() {
-    if (!g_main_base) return;
-    auto write_floats = [](uint64_t addr, const float* vals, size_t n) {
-#ifdef _WIN32
-        DWORD old_prot = 0;
-        VirtualProtect(reinterpret_cast<void*>(addr), n * sizeof(float), PAGE_READWRITE, &old_prot);
-#endif
-        for (size_t i = 0; i < n; ++i) st<float>(addr + i * 4, vals[i]);
-    };
-
-    // 0xd9fb08 (1.0.0) / 0xda7468 (1.2.2): camera angle lerp factors (0.70f, 0.10f -> 1.0f, 1.0f).
-    const float l0 = ld<float>(g_main_base + g_off->camera_lerp_ro);
-    const float l1 = ld<float>(g_main_base + g_off->camera_lerp_ro + 4);
-    bool patched_lerp = false;
-    if (std::fabs(l0 - 0.70f) < 0.01f && std::fabs(l1 - 0.10f) < 0.01f) {
-        const float one[2] = {1.0f, 1.0f};
-        write_floats(g_main_base + g_off->camera_lerp_ro, one, 2);
-        patched_lerp = true;
-    }
-
-    // 0x1070218 (1.0.0) / 0x1077b84 (1.2.2): two back-to-back 5-float camera speed tables (0.44..1.55 -> 4x).
-    const float s2 = ld<float>(g_main_base + g_off->camera_speed_ro + 8);
-    bool patched_speed = false;
-    if (std::fabs(s2 - 1.0f) < 0.01f) {
-        const float fast[10] = {1.76f, 2.88f, 4.00f, 5.08f, 6.20f, 1.76f, 2.88f, 4.00f, 5.08f, 6.20f};
-        write_floats(g_main_base + g_off->camera_speed_ro, fast, 10);
-        patched_speed = true;
-    }
-    log("sm3dw: camera mouse patch lerp=%d (was %.2f,%.2f) speed=%d (was %.2f)",
-        patched_lerp ? 1 : 0, l0, l1, patched_speed ? 1 : 0, s2);
-}
-
 void noop_ret_122(CPU&) {}
 
 void vsnprintf_putc_122(CPU& c) {
@@ -1794,7 +1764,7 @@ void install_high_fps_hooks() {
     const bool ok4 = model_ok > 0;
     g_hooks_installed = ok1 && ok2 && ok3 && ok4;
     plat::set_direct_mouse_camera(false);
-    patch_camera_constants();
+    apply_camera_sensitivity();
     if (g_main_base && g_off && g_off->wiiu_physics_bss) {
         st<uint8_t>(g_main_base + g_off->wiiu_physics_bss, overlay::wiiu_physics() ? 1u : 0u);
     }
