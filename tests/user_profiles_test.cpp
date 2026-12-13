@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "user_profiles.h"
+#include "nx/game.h"
 #include "profile_image.h"
 #include <cassert>
 #include <filesystem>
@@ -9,11 +10,12 @@
 #include <random>
 #include <string>
 
+namespace nx::game { const Info kInfo{"super3d", "Super3D", 0x010028600EBDA000ull}; }
 namespace nx::plat { std::string data_root() { return {}; } }
 int main() {
     namespace fs = std::filesystem;
     namespace p = nx::profiles;
-    auto root = fs::temp_directory_path() / ("superwonders-profile-test-" + std::to_string(std::random_device{}()));
+    auto root = fs::temp_directory_path() / ("super3d-profile-test-" + std::to_string(std::random_device{}()));
     const std::vector<uint8_t> jpg = {0xff,0xd8,0xff,0xc0,0,8,8,1,0,1,0,3};
     assert(p::valid_icon(jpg));
     auto large = jpg; large[7] = 2;
@@ -27,7 +29,7 @@ int main() {
     assert(p::valid_icon(p::import_icon(root / "input.jpg")));
     assert(p::import_icon(root / "missing.png").empty());
     auto original = p::load(root);
-    assert(original.users.size() == 1 && original.users[0].name == "Zagreus");
+    assert(original.users.size() == 1 && original.users[0].name == "Super3D");
     assert(p::save_path(root, original.users[0]) == root / "user" / "save");
     auto user = p::make_user(original, "New user");
     user.icon = "/some path/image.jpg";
@@ -46,21 +48,21 @@ int main() {
     auto src = p::save_path(root, loaded.users[0]);
     auto dst = p::save_path(root, loaded.users[1]);
     fs::create_directories(src / "sub");
-    { std::ofstream f(src / "game_data.sav"); f << "source"; }
+    { std::ofstream f(src / "GameData.bin"); f << "source"; }
     { std::ofstream f(src / "sub" / "other.sav"); f << "nested"; }
     assert(p::copy_save(root, loaded.users[0], loaded.users[1], backup, error));
-    assert(backup.empty() && fs::exists(dst / "game_data.sav") && fs::exists(dst / "sub" / "other.sav"));
+    assert(backup.empty() && fs::exists(dst / "GameData.bin") && fs::exists(dst / "sub" / "other.sav"));
     { std::ofstream f(dst / "old.sav"); f << "old"; }
     assert(p::copy_save(root, loaded.users[0], loaded.users[1], backup, error));
     assert(!backup.empty() && fs::exists(backup / "old.sav") && !fs::exists(dst / "old.sav"));
-    assert(fs::exists(dst / "game_data.sav"));
+    assert(fs::exists(dst / "GameData.bin"));
     auto first_backup = backup;
     assert(p::copy_save(root, loaded.users[0], loaded.users[1], backup, error));
     assert(backup != first_backup && fs::exists(first_backup / "old.sav"));
 #ifndef _WIN32
     fs::create_symlink("/tmp", src / "link");
     assert(!p::copy_save(root, loaded.users[0], loaded.users[1], backup, error));
-    assert(fs::exists(dst / "game_data.sav"));
+    assert(fs::exists(dst / "GameData.bin"));
 #endif
     loaded.users[1].name = "Renamed";
     assert(p::save(root, loaded));

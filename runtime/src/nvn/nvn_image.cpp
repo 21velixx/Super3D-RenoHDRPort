@@ -73,15 +73,21 @@ float render_scale_for(const Texture& texture) {
                texture.width == texture.height && texture.width >= 1360)
             : (eligible && !wide && texture.levels <= 1 && format_aspect(texture.format) != 0 &&
                texture.width >= 256 && texture.height >= 256);
-    const float shadow_mult = float(shadow_scale_multiplier());
-    if (!target_width) return shadow_depth ? shadow_mult : 1.0f;  // Original / dynamic
+    // Shadow scale is relative to the guest map, independent of scene resolution.
+    if (shadow_depth) {
+        const int mult = shadow_scale_multiplier();
+        static const bool trace = std::getenv("NX_TRACE_SHADOW_SCALE") != nullptr;
+        if (trace) log("nvn/vk: shadow %ux%u at %ux -> %ux%u (scene target width %u)",
+                       texture.width, texture.height, unsigned(mult), texture.width * mult, texture.height * mult, target_width);
+        return float(mult);
+    }
+    if (!target_width) return 1.0f;  // Original / dynamic
     static float scene_scale = 0.0f;  // the last full-size game target determines scale for its smaller post passes
     if (scene_scale == 0.0f) scene_scale = float(target_width) / 1920.0f;
     if (eligible && wide && (texture.flags & 0x8) && base_width >= 1280) {
         scene_scale = float(target_width) / float(base_width);
         return scene_scale;
     }
-    if (shadow_depth) return (float(target_width) / 1920.0f) * shadow_mult;
     // Keep small post-process blur/bloom/glare targets (e.g. 240x136..30x17 and the 480x272 / 960x540 mipmapped
     // bloom chains) at 1x scale: their blur shaders read 1x UV tap offsets from game UBOs, so scaling them skips
     // texels at 4K and produces a dot-grid halo around bright lights (Issue #74), while leaving single-level
