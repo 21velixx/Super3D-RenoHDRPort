@@ -9,7 +9,7 @@
 //
 // Everything this program learns about the block comes from the control section (see docs/nvn/SHADERS.md):
 // +0x708 program start (0x30 graphics, 0x100 compute), +0x6fc/+0x700 constant data size/offset. The stage comes
-// from the SPH inside the code (graphics) or from the NVN header magic (0x12345679 = compute).
+// from the SPH (graphics), NVN header (0x12345679 = compute), or archive metadata (raw compute).
 
 using Ryujinx.Graphics.Shader;
 using Ryujinx.Graphics.Shader.Translation;
@@ -26,7 +26,7 @@ using System.Threading.Tasks;
 
 namespace SpirvHarness
 {
-    sealed record Job(string Hash, string Group, string CodePath, string CtrlPath, int Stages);
+    sealed record Job(string Hash, string Group, string CodePath, string CtrlPath, bool Compute, int Stages);
 
     sealed class Result
     {
@@ -83,14 +83,19 @@ namespace SpirvHarness
         }
 
         // One code block through the translator. Never throws: failures are recorded in the result.
-        static Result Translate(byte[] code, byte[] ctrl, out byte[] spv, bool glsl = false)
+        static Result Translate(byte[] code, byte[] ctrl, out byte[] spv, bool glsl = false, bool? manifestCompute = null)
         {
             Result r = new();
             spv = null;
             int start = BitConverter.ToInt32(ctrl, 0x708);
             int constSize = BitConverter.ToInt32(ctrl, 0x6fc);
             int constOff = BitConverter.ToInt32(ctrl, 0x700);
-            bool compute = BitConverter.ToUInt32(code, 0) == ComputeMagic;
+            // Super3D's BNSH and BAHS compute programs start directly at instruction zero.
+            // Use the archive stage in batch mode. Standalone input has only the NVN control block.
+            bool compute = BitConverter.ToUInt32(code, 0) == ComputeMagic ||
+                (start == 0 && (manifestCompute ?? (ctrl.Length >= 0x754 &&
+                    BitConverter.ToUInt32(ctrl, 0x748) != 0 && BitConverter.ToUInt32(ctrl, 0x74c) != 0 &&
+                    BitConverter.ToUInt32(ctrl, 0x750) != 0)));
             // SPH word 0 bits 10..13: 1 vertex, 5 pixel (only these exist in Wonder). Used here for binding ranges only;
             // the translator reads the SPH itself.
             int sphType = compute ? 0 : (BitConverter.ToInt32(code, start) >> 10) & 0xf;
@@ -177,7 +182,7 @@ namespace SpirvHarness
                     string[] f = line.Split('\t');
                     string hash = f[10];
                     if (jobs.TryGetValue(hash, out Job j)) jobs[hash] = j with { Stages = j.Stages + 1 };
-                    else jobs[hash] = new Job(hash, group, Path.Combine(dir, f[11]), Path.Combine(dir, f[12]), 1);
+                    else jobs[hash] = new Job(hash, group, Path.Combine(dir, f[11]), Path.Combine(dir, f[12]), f[1] == "compute", 1);
                 }
             }
             return jobs.Values.ToList();
@@ -191,7 +196,7 @@ namespace SpirvHarness
             int limit = int.Parse(Opt(args, "--limit", "0"));
             string targetEnv = Opt(args, "--target-env", "vulkan1.2");
             bool validate = !args.Contains("--no-val");
-            string spirvVal = Opt(args, "--spirv-val", "/opt/homebrew/bin/spirv-val");
+            string spirvVal = Opt(args, "--spirv-val", File.Exists("/opt/homebrew/bin/spirv-val") ? "/opt/homebrew/bin/spirv-val" : "spirv-val");
             Directory.CreateDirectory(outDir);
 
             List<Job> jobs = LoadJobs(root);
@@ -208,7 +213,7 @@ namespace SpirvHarness
                 // A translator bug could loop forever; run on a task so a stuck block is reported, not waited on.
                 Task<(Result, byte[])> t = Task.Run(() =>
                 {
-                    Result x = Translate(File.ReadAllBytes(job.CodePath), File.ReadAllBytes(job.CtrlPath), out byte[] s);
+                    Result x = Translate(File.ReadAllBytes(job.CodePath), File.ReadAllBytes(job.CtrlPath), out byte[] s, manifestCompute: job.Compute);
                     return (x, s);
                 });
                 if (t.Wait(Timeout)) (r, spv) = t.Result;

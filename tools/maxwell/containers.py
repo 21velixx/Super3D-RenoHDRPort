@@ -135,7 +135,8 @@ def check_stage(st, data):
         return ["out of file"]
     magic = u32(data, st.code_off)
     want = CODE_MAGIC_COMPUTE if st.kind == "compute" else CODE_MAGIC_GRAPHICS
-    if magic != want:
+    # Super3D also stores raw compute instructions without the NVN header.
+    if magic != want and not (st.kind == "compute" and st.ctrl_size >= 0x710 and st.start == 0):
         bad.append(f"code magic {magic:#x}")
     if u32(data, st.ctrl_off) != CONTROL_MAGIC:
         bad.append("control magic")

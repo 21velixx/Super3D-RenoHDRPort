@@ -336,7 +336,15 @@ class Setup:
         say(at + share * 0.3, "Translating the shaders")
         self.run(harness + ["--batch", work, "--out", spirv, "--jobs", str(self.jobs), "--no-val"],
                  at + share * 0.3, share * 0.68, "Translating the shaders", pattern=r"^\s*(\d+)/(\d+)\s")
-        shutil.copyfile(os.path.join(work, "shader_programs.bin"), os.path.join(self.data, "shader_programs.bin"))
+        sys.path.insert(0, TOOLS)
+        from pathlib import Path
+        from maxwell.repair_compute import validate_catalog
+        catalog = Path(work) / "shader_programs.bin"
+        validate_catalog(catalog, Path(spirv))
+        shutil.copyfile(catalog, Path(self.data) / catalog.name)
+        # Shader binaries can change without changing the catalog's source hashes.
+        for marker in Path(self.data).glob("shader_prepare_*.done"):
+            marker.unlink()
         shutil.rmtree(work, ignore_errors=True)  # (the game's shader code)
 
     def step_hdr(self, at, share):
@@ -468,7 +476,18 @@ def main():
         if name == "setup":
             p.add_argument("--romfs-mode", choices=("copy", "link"), default="copy")
             p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    repair = sub.add_parser("repair-compute", help="repair raw compute shaders without rebuilding the game")
+    repair.add_argument("--data-root", required=True)
+    repair.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
+    if a.cmd == "repair-compute":
+        sys.path.insert(0, TOOLS)
+        from maxwell.repair_compute import repair as repair_shaders
+        harness = harness_command()
+        if not harness:
+            ap.error("Updated shader translator required")
+        repair_shaders(a.data_root, harness, max(1, a.jobs))
+        return 0
     s = Setup(a)
     if a.cmd == "setup":
         return s.setup()
