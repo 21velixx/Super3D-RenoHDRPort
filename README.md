@@ -7,6 +7,11 @@
 
 A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EBDA000`, `v1.0.0` & `v1.2.2`) for PC using a native Vulkan / NVN runtime.
 
+> [!WARNING]
+> **Beware of fake fixes in GitHub comments.** Never paste an unverified command into PowerShell or a terminal, especially if it downloads and immediately runs a script. A comment claiming to fix setup or clear a cache could install malware.
+>
+> Follow the instructions in this README and download builds from [official Super3D releases](https://github.com/vfjoo888/Super3D/releases). If you see a suspicious comment, report it to GitHub and alert the maintainers without reposting the command.
+
 > **Disclaimer:** This repository contains **no copyrighted game assets, binaries, shaders, or keys**. You must supply your own legally dumped Nintendo Switch copy (ExeFS & RomFS).
 
 ---
