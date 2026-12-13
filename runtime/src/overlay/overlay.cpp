@@ -22,7 +22,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "overlay/overlay_internal.h"
 #include "overlay/overlay_ui.h"
 #include "discord_rpc.h"
-#include "nextendo_client.h"
+#include "lan.h"
 
 namespace nx::overlay {
 
@@ -213,7 +213,7 @@ void draw_metrics(float height) {
 bool speedrun_timer_wanted() {
     return g_settings.speedrun_timer &&
            (g_speedrun_in_course.load(std::memory_order_relaxed) || g_speedrun_exiting.load(std::memory_order_relaxed)) &&
-           !nextendo::status().enabled;
+           !lan::connected();
 }
 
 void format_speedrun_time(uint64_t ns, char* buf, size_t n) {
@@ -432,18 +432,16 @@ void set_low_vram_profile(bool on) {
     settings_changed(true);
 }
 
-bool wiiu_physics() { return g_settings.wiiu_physics && !nextendo::status().enabled; }
+bool wiiu_physics() { return g_settings.wiiu_physics; }
 
 void set_wiiu_physics(bool on) {
-    if (nextendo::status().enabled) on = false;
     g_settings.wiiu_physics = on;
     settings_changed(true);
 }
 
-bool analog_360() { return g_settings.analog_360 && !nextendo::status().enabled; }
+bool analog_360() { return g_settings.analog_360; }
 
 void set_analog_360(bool on) {
-    if (nextendo::status().enabled) on = false;
     g_settings.analog_360 = on;
     settings_changed(true);
 }
@@ -451,10 +449,10 @@ void set_analog_360(bool on) {
 bool stick_touch_pointer() { return g_settings.stick_touch_pointer; }
 int stick_touch_sensitivity() { return std::clamp(g_settings.stick_touch_sensitivity, 25, 300); }
 
-bool cheat_inf_time() { return g_settings.cheat_inf_time && !nextendo::status().enabled; }
-bool cheat_999_lives() { return g_settings.cheat_999_lives && !nextendo::status().enabled; }
-bool cheat_max_green_stars() { return g_settings.cheat_max_green_stars && !nextendo::status().enabled; }
-bool cheat_invincibility() { return g_settings.cheat_invincibility && !nextendo::status().enabled; }
+bool cheat_inf_time() { return g_settings.cheat_inf_time; }
+bool cheat_999_lives() { return g_settings.cheat_999_lives; }
+bool cheat_max_green_stars() { return g_settings.cheat_max_green_stars; }
+bool cheat_invincibility() { return g_settings.cheat_invincibility; }
 bool cheat_disable_dof() { return g_settings.cheat_disable_dof; }
 
 void set_cheat_disable_dof(bool on) {
@@ -568,7 +566,7 @@ void speedrun_set_course(bool in_course, const char* world_name, const char* cou
     } else {
         g_speedrun_armed.store(false, std::memory_order_relaxed);
         if (g_speedrun_in_course.exchange(false, std::memory_order_relaxed) && g_settings.speedrun_timer &&
-            !nextendo::status().enabled) {
+            !lan::connected()) {
             g_speedrun_exit_ns.store(plat::monotonic_ns(), std::memory_order_relaxed);
             g_speedrun_exiting.store(true, std::memory_order_relaxed);
         } else if (!g_speedrun_exiting.load(std::memory_order_relaxed)) {
@@ -600,7 +598,7 @@ void speedrun_finish_course() {
     if (!g_speedrun_in_course.load(std::memory_order_relaxed)) return;
     if (g_speedrun_finished.exchange(true, std::memory_order_relaxed)) return;
     g_speedrun_finish_ns.store(plat::monotonic_ns(), std::memory_order_relaxed);
-    if (!g_settings.speedrun_timer || nextendo::status().enabled) return;
+    if (!g_settings.speedrun_timer || lan::connected()) return;
 
     std::string world, course;
     {
@@ -630,7 +628,7 @@ void speedrun_finish_course() {
 void speedrun_tick(double game_seconds, double wall_seconds, bool game_paused) {
     if (!g_speedrun_in_course.load(std::memory_order_relaxed)) return;
     if (g_speedrun_finished.load(std::memory_order_relaxed)) return;
-    if (!g_settings.speedrun_timer || nextendo::status().enabled) return;
+    if (!g_settings.speedrun_timer || lan::connected()) return;
     if (wall_seconds > 0.0) {
         const uint64_t add = uint64_t(wall_seconds * 1e9);
         g_speedrun_rta_ns.fetch_add(add, std::memory_order_relaxed);

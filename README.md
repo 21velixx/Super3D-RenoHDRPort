@@ -41,11 +41,11 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 ### Controls, Camera & Online
 - **Mouse Camera, Touch Pointer & Keyboard Rebinding** — Smooth direct mouse camera control in both *3D World* and *Bowser's Fury*, customizable left/right click actions, optional **Right Stick touch pointer** (`R` + Right Stick with `R3` click and adjustable sensitivity), auto-hiding cursor after inactivity, and full keyboard movement (`WASD` / custom) + controller remapping with per-stick deadzones.
 - **Controller-Friendly Software Keyboard (`swkbd`)** — Built-in Switch-style on-screen keyboard navigable with both gamepad and mouse/keyboard, localized in 13 languages.
-- **Nextendo Online & Local Wireless (`ldn:u`)** — Online multiplayer support with automatic OAuth/NEX token refresh and online-safe cheat/speedrun guards.
+- **Experimental two-player LAN** — In Launcher → Settings → LAN / Tailscale or F1 → Network, enter your friend's private LAN or Tailscale IPv4. Leave your own address blank for automatic routing, save, then start or restart the game. Both players must configure each other and use Local Wireless. Tailscale must already be connected on both PCs. Use only on trusted networks. UDP 39822 handles discovery, gameplay uses additional game ports.
 
 ### Gameplay, Cheats & QoL
 - **In-Game Overlay (`F1`)** — Dear ImGui menu (`13` languages) for display, graphics, audio, controller remapping, performance metrics, and speedrun timer.
-- **Built-in Cheats & Physics Tweaks** — **Inf time**, **999 lives**, **Max green stars (380)**, **Invincibility**, **Disable Depth of Field**, **360° analog movement**, **Wii U physics**, **Camera speed**, and **FOV scale** *(automatically disabled while Nextendo Online is active)*.
+- **Built-in Cheats & Physics Tweaks** — **Inf time**, **999 lives**, **Max green stars (380)**, **Invincibility**, **Disable Depth of Field**, **360° analog movement**, **Wii U physics**, **Camera speed**, and **FOV scale** (use matching gameplay settings to reduce the risk of desync).
 - **Profiles & Emulator Save Import** — Multiple user profiles with automatic save detection (`GameData.bin`) from Eden, Ryujinx, Ryubing, Yuzu, Sudachi, Suyu, and Citron.
 - **Polished Windows Experience** — Native GUI application (no background console window), clear fatal-error dialogs, and automatic runtime DLL discovery.
 

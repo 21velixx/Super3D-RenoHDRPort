@@ -18,7 +18,8 @@
 #include "overlay/option_rows.h"
 #include "overlay/overlay_internal.h"
 #include "overlay/overlay_ui.h"
-#include "nextendo_client.h"
+#include "lan.h"
+#include "lan_settings.h"
 #include "platform.h"
 #include "svc_am.h"
 #include "user_profiles.h"
@@ -2283,223 +2284,10 @@ void system_tab(MenuContext& c, const Labels& l) {
 
 void network_tab(MenuContext& c) {
     const int lang = std::clamp(c.settings.language, 0, 12);
-    struct NetworkLabels {
-        const char *online_desc, *online_enabled_speedrun, *online_enabled_restart, *online_disabled,
-            *signing_in, *not_signed_in, *sign_out, *sign_in, *auth_desc, *signed_out_note, *browser_opened_note;
-    };
-    static constexpr NetworkLabels kNetworkLabels[13] = {
-        {"Enable online multiplayer via Nextendo Network (requires sign-in).",
-         "Nextendo Online enabled (Speedrun options disabled).",
-         "Nextendo Online enabled (restart to apply).",
-         "Nextendo Online disabled.",
-         "Signing in (check browser)...",
-         "Not signed in",
-         "Nextendo Sign Out",
-         "Sign in with Nextendo",
-         "Authenticate your Nextendo account via OAuth 2.0 PKCE in your browser.",
-         "Signed out from Nextendo.",
-         "Browser opened for Nextendo OAuth login."},
-        {"Abilita il multigiocatore online tramite Nextendo Network (richiede l'accesso).",
-         "Nextendo Online attivato (opzioni Speedrun disattivate).",
-         "Nextendo Online attivato (riavvia per applicare).",
-         "Nextendo Online disattivato.",
-         "Accesso in corso (controlla il browser)...",
-         "Accesso non effettuato",
-         "Disconnetti Nextendo",
-         "Accedi con Nextendo",
-         "Autentica il tuo account Nextendo tramite OAuth 2.0 PKCE nel browser.",
-         "Disconnesso da Nextendo.",
-         "Browser aperto per il login OAuth di Nextendo."},
-        {"Aktiviert Online-Mehrspieler über Nextendo Network (Anmeldung erforderlich).",
-         "Nextendo Online aktiviert (Speedrun-Optionen deaktiviert).",
-         "Nextendo Online aktiviert (Neustart erforderlich).",
-         "Nextendo Online deaktiviert.",
-         "Anmeldung läuft (Browser prüfen)...",
-         "Nicht angemeldet",
-         "Bei Nextendo abmelden",
-         "Mit Nextendo anmelden",
-         "Authentifiziere dein Nextendo-Konto per OAuth 2.0 PKCE im Browser.",
-         "Von Nextendo abgemeldet.",
-         "Browser für Nextendo-OAuth-Anmeldung geöffnet."},
-        {"Active le multijoueur en ligne via Nextendo Network (connexion requise).",
-         "Nextendo Online activé (options Speedrun désactivées).",
-         "Nextendo Online activé (redémarrez pour appliquer).",
-         "Nextendo Online désactivé.",
-         "Connexion en cours (vérifiez le navigateur)...",
-         "Non connecté",
-         "Se déconnecter de Nextendo",
-         "Se connecter avec Nextendo",
-         "Authentifiez votre compte Nextendo via OAuth 2.0 PKCE dans votre navigateur.",
-         "Déconnecté de Nextendo.",
-         "Navigateur ouvert pour la connexion OAuth Nextendo."},
-        {"Activa el multijugador en línea mediante Nextendo Network (requiere iniciar sesión).",
-         "Nextendo Online activado (opciones de Speedrun desactivadas).",
-         "Nextendo Online activado (reinicia para aplicar).",
-         "Nextendo Online desactivado.",
-         "Iniciando sesión (revisa el navegador)...",
-         "Sesión no iniciada",
-         "Cerrar sesión en Nextendo",
-         "Iniciar sesión con Nextendo",
-         "Autentica tu cuenta Nextendo mediante OAuth 2.0 PKCE en el navegador.",
-         "Sesión cerrada en Nextendo.",
-         "Navegador abierto para iniciar sesión con Nextendo OAuth."},
-        {"Nextendo Network를 통한 온라인 멀티플레이를 활성화합니다(로그인 필요).",
-         "Nextendo Online 활성화됨 (스피드런 옵션 비활성화).",
-         "Nextendo Online 활성화됨 (적용하려면 재시작).",
-         "Nextendo Online 비활성화됨.",
-         "로그인 중 (브라우저 확인)...",
-         "로그인되지 않음",
-         "Nextendo 로그아웃",
-         "Nextendo로 로그인",
-         "브라우저에서 OAuth 2.0 PKCE를 통해 Nextendo 계정을 인증합니다.",
-         "Nextendo에서 로그아웃되었습니다.",
-         "Nextendo OAuth 로그인을 위해 브라우저를 열었습니다."},
-        {"Nextendo Network経由のオンラインマルチプレイを有効にします（サインインが必要）。",
-         "Nextendo Onlineを有効にしました（スピードラン設定は無効化）。",
-         "Nextendo Onlineを有効にしました（再起動で適用）。",
-         "Nextendo Onlineを無効にしました。",
-         "サインイン中（ブラウザを確認）...",
-         "未サインイン",
-         "Nextendoからサインアウト",
-         "Nextendoでサインイン",
-         "ブラウザでOAuth 2.0 PKCEを使ってNextendoアカウントを認証します。",
-         "Nextendoからサインアウトしました。",
-         "Nextendo OAuthログイン用のブラウザを開きました。"},
-        {"تفعيل اللعب الجماعي عبر الإنترنت عبر Nextendo Network (يتطلب تسجيل الدخول).",
-         "تم تفعيل Nextendo Online (تم تعطيل خيارات Speedrun).",
-         "تم تفعيل Nextendo Online (أعد التشغيل للتطبيق).",
-         "تم تعطيل Nextendo Online.",
-         "جارٍ تسجيل الدخول (تحقق من المتصفح)...",
-         "غير مسجل الدخول",
-         "تسجيل الخروج من Nextendo",
-         "تسجيل الدخول عبر Nextendo",
-         "قم بمصادقة حساب Nextendo الخاص بك عبر OAuth 2.0 PKCE في المتصفح.",
-         "تم تسجيل الخروج من Nextendo.",
-         "تم فتح المتصفح لتسجيل دخول Nextendo OAuth."},
-        {"Включает сетевую игру через Nextendo Network (требуется вход).",
-         "Nextendo Online включён (опции спидрана отключены).",
-         "Nextendo Online включён (перезапустите для применения).",
-         "Nextendo Online отключён.",
-         "Выполняется вход (проверьте браузер)...",
-         "Вход не выполнен",
-         "Выйти из Nextendo",
-         "Войти через Nextendo",
-         "Авторизуйте аккаунт Nextendo через OAuth 2.0 PKCE в браузере.",
-         "Вы вышли из Nextendo.",
-         "Браузер открыт для входа через Nextendo OAuth."},
-        {"Nextendo Network üzerinden çevrimiçi çok oyunculuyu etkinleştirir (giriş gerekir).",
-         "Nextendo Online etkinleştirildi (Speedrun seçenekleri devre dışı).",
-         "Nextendo Online etkinleştirildi (uygulamak için yeniden başlatın).",
-         "Nextendo Online devre dışı bırakıldı.",
-         "Giriş yapılıyor (tarayıcıyı kontrol edin)...",
-         "Giriş yapılmadı",
-         "Nextendo Çıkış Yap",
-         "Nextendo ile Giriş Yap",
-         "Tarayıcınızda OAuth 2.0 PKCE ile Nextendo hesabınızı doğrulayın.",
-         "Nextendo oturumu kapatıldı.",
-         "Nextendo OAuth girişi için tarayıcı açıldı."},
-        {"Schakelt online multiplayer via Nextendo Network in (vereist inloggen).",
-         "Nextendo Online ingeschakeld (Speedrun-opties uitgeschakeld).",
-         "Nextendo Online ingeschakeld (herstart om toe te passen).",
-         "Nextendo Online uitgeschakeld.",
-         "Inloggen (controleer browser)...",
-         "Niet ingelogd",
-         "Uitloggen bij Nextendo",
-         "Inloggen met Nextendo",
-         "Verifieer je Nextendo-account via OAuth 2.0 PKCE in je browser.",
-         "Uitgelogd bij Nextendo.",
-         "Browser geopend voor Nextendo OAuth-login."},
-        {"通过 Nextendo Network 启用在线多人游戏（需要登录）。",
-         "已启用 Nextendo Online（已禁用速通选项）。",
-         "已启用 Nextendo Online（重启后生效）。",
-         "已禁用 Nextendo Online。",
-         "正在登录（请检查浏览器）...",
-         "未登录",
-         "退出 Nextendo",
-         "使用 Nextendo 登录",
-         "在浏览器中通过 OAuth 2.0 PKCE 验证您的 Nextendo 账号。",
-         "已退出 Nextendo。",
-         "已打开浏览器进行 Nextendo OAuth 登录。"},
-        {"透過 Nextendo Network 啟用線上多人遊戲（需要登入）。",
-         "已啟用 Nextendo Online（已停用速通選項）。",
-         "已啟用 Nextendo Online（重新啟動後套用）。",
-         "已停用 Nextendo Online。",
-         "正在登入（請檢查瀏覽器）...",
-         "未登入",
-         "登出 Nextendo",
-         "使用 Nextendo 登入",
-         "在瀏覽器中透過 OAuth 2.0 PKCE 驗證您的 Nextendo 帳號。",
-         "已登出 Nextendo。",
-         "已開啟瀏覽器進行 Nextendo OAuth 登入。"},
-    };
-    const NetworkLabels& nl = kNetworkLabels[lang];
-    rows::begin("##network", c.height);
-    const nextendo::Status nx_st = nextendo::status();
-    const std::string& gv = game_version();
-    const bool version_blocked = !gv.empty() && gv != "1.2.2";
-    bool nx_on = version_blocked ? false : nx_st.enabled;
-    if (version_blocked && nx_st.enabled) nextendo::set_enabled(false);
-    rows::section("Nextendo Network");
-    if (version_blocked) {
-        static constexpr const char* kVerWarn[13] = {
-            "Nextendo Online is only supported on v1.2.2 and is disabled for this version.",
-            "Nextendo Online è supportato solo sulla v1.2.2 ed è disattivato per questa versione.",
-            "Nextendo Online wird nur auf v1.2.2 unterstützt und ist für diese Version deaktiviert.",
-            "Nextendo Online est uniquement pris en charge sur la v1.2.2 et est désactivé pour cette version.",
-            "Nextendo Online solo es compatible con la v1.2.2 y está desactivado para esta versión.",
-            "Nextendo Online은 v1.2.2에서만 지원되며 이 버전에서는 비활성화됩니다.",
-            "Nextendo Onlineはv1.2.2のみ対応しており、このバージョンでは無効になります。",
-            "Nextendo Online مدعوم فقط على الإصدار v1.2.2 وتم تعطيله لهذا الإصدار.",
-            "Nextendo Online поддерживается только в v1.2.2 и отключён для этой версии.",
-            "Nextendo Online yalnızca v1.2.2 sürümünde desteklenir ve bu sürüm için devre dışı bırakıldı.",
-            "Nextendo Online wordt alleen ondersteund op v1.2.2 en is uitgeschakeld voor deze versie.",
-            "Nextendo Online 仅支持 v1.2.2 版本，当前版本已自动禁用。",
-            "Nextendo Online 僅支援 v1.2.2 版本，目前版本已自動停用。",
-        };
-        rows::page_note(kVerWarn[lang]);
-        rows::disable_next();
-    }
-    if (rows::toggle("Nextendo Online", &nx_on, false, nl.online_desc) && !version_blocked) {
-        nextendo::set_enabled(nx_on);
-        if (nx_on) {
-            const bool had_blocked = c.settings.speedrun_timer || c.settings.wiiu_physics || c.settings.analog_360 ||
-                                     c.settings.cheat_inf_time || c.settings.cheat_999_lives ||
-                                     c.settings.cheat_max_green_stars || c.settings.cheat_invincibility;
-            c.settings.speedrun_timer = false;
-            c.settings.wiiu_physics = false;
-            c.settings.analog_360 = false;
-            c.settings.cheat_inf_time = false;
-            c.settings.cheat_999_lives = false;
-            c.settings.cheat_max_green_stars = false;
-            c.settings.cheat_invincibility = false;
-            if (had_blocked) {
-                settings_changed(true);
-                ui::notify(nl.online_enabled_speedrun);
-            } else {
-                ui::notify(nl.online_enabled_restart);
-            }
-        } else {
-            ui::notify(nl.online_disabled);
-        }
-    }
-    std::string acc_val = nx_st.login_in_progress
-        ? nl.signing_in
-        : (nx_st.signed_in
-               ? (nx_st.username.empty() ? ("PID " + std::to_string(nx_st.pid))
-                                         : (nx_st.username + " (" + nx_st.friend_code + ")"))
-               : (nx_st.last_error.empty() ? nl.not_signed_in : nx_st.last_error));
-    if (rows::action(nx_st.signed_in ? nl.sign_out : nl.sign_in, acc_val.c_str(),
-                     nl.auth_desc,
-                     !nx_st.login_in_progress, nx_st.signed_in)) {
-        if (nx_st.signed_in) {
-            nextendo::sign_out();
-            ui::notify(nl.signed_out_note);
-        } else {
-            nextendo::begin_oauth_login();
-            ui::notify(nl.browser_opened_note);
-        }
-    }
-    rows::end();
+    ImGui::BeginChild("##lan_network", {0, c.height});
+    ImGui::TextUnformatted("LAN / Tailscale");
+    lan::settings_panel(lang, ImGui::IsWindowAppearing());
+    ImGui::EndChild();
 }
 
 struct SpeedrunLabels {
@@ -2514,91 +2302,91 @@ constexpr SpeedrunLabels kSpeedrunLabels[13] = {
      "Timer position", "Where on the screen the course timer is shown.",
      "Timer size", "Adjust the scale of the on-screen course timer.",
      "Timer color", "Choose the color of the timer numerals.",
-     "Nextendo Online is active. Disable Nextendo Online in the Network tab to enable Speedrun options."},
+     "LAN"},
     {"Timer Livello", "Timer livello",
      "Avvia automaticamente un timer in stile Wonder quando entri in un livello e lo azzera all'uscita.",
      "Modalità timer", "Scegli tra Tempo di gioco (IGT, si ferma nel menu), Tempo reale (RTA) o entrambi.",
      "Posizione timer", "Posizione sullo schermo in cui mostrare il timer del livello.",
      "Grandezza timer", "Regola la dimensione del timer su schermo.",
      "Colore timer", "Scegli il colore delle cifre del timer.",
-     "Nextendo Online è attivo. Disattiva Nextendo Online nella scheda Network per attivare le opzioni Speedrun."},
+     "LAN"},
     {"Level-Timer", "Level-Timer",
      "Startet beim Betreten eines Levels automatisch einen Timer im Wonder-Stil und setzt ihn beim Verlassen zurück.",
      "Timer-Modus", "Wähle Spielzeit (IGT, pausiert im Menü), Echtzeit (RTA) oder beides.",
      "Timer-Position", "Position auf dem Bildschirm, an der der Level-Timer angezeigt wird.",
      "Timer-Größe", "Skalierung des Level-Timers anpassen.",
      "Timer-Farbe", "Farbe der Timer-Ziffern auswählen.",
-     "Nextendo Online ist aktiv. Deaktiviere Nextendo Online im Tab Network, um Speedrun-Optionen zu aktivieren."},
+     "LAN"},
     {"Chronomètre de niveau", "Chronomètre de niveau",
      "Démarre automatiquement un chronomètre style Wonder à l'entrée d'un niveau et le réinitialise à la sortie.",
      "Mode du chronomètre", "Choisissez Temps en jeu (IGT, en pause dans le menu), Temps réel (RTA) ou les deux.",
      "Position du chronomètre", "Emplacement à l'écran où le chronomètre est affiché.",
      "Taille du chronomètre", "Ajuster la taille du chronomètre à l'écran.",
      "Couleur du chronomètre", "Choisir la couleur des chiffres du chronomètre.",
-     "Nextendo Online est actif. Désactivez Nextendo Online dans l'onglet Network pour activer les options Speedrun."},
+     "LAN"},
     {"Cronómetro de nivel", "Cronómetro de nivel",
      "Inicia automáticamente un cronómetro estilo Wonder al entrar en un nivel y lo reinicia al salir.",
      "Modo del cronómetro", "Elige Tiempo de juego (IGT, se pausa en el menú), Tiempo real (RTA) o ambos.",
      "Posición del cronómetro", "Ubicación en pantalla donde se muestra el cronómetro.",
      "Tamaño del cronómetro", "Ajusta el tamaño del cronómetro en pantalla.",
      "Color del cronómetro", "Elige el color de los números del cronómetro.",
-     "Nextendo Online está activo. Desactiva Nextendo Online en la pestaña Network para activar las opciones Speedrun."},
+     "LAN"},
     {"코스 타이머", "코스 타이머",
      "코스에 입장하면 Wonder 스타일 타이머가 자동으로 시작되고 퇴장 시 초기화됩니다.",
      "타이머 모드", "게임 내 시간(IGT, 메뉴에서 일시정지), 실제 시간(RTA) 또는 둘 다 선택합니다.",
      "타이머 위치", "코스 타이머를 표시할 화면 위치입니다.",
      "타이머 크기", "화면에 표시되는 코스 타이머의 크기를 조절합니다.",
      "타이머 색상", "타이머 숫자의 색상을 선택합니다.",
-     "Nextendo Online이 활성화되어 있습니다. Speedrun 옵션을 켜려면 Network 탭에서 Nextendo Online을 비활성화하세요."},
+     "LAN"},
     {"コースタイマー", "コースタイマー",
      "コースに入るとWonder風タイマーが自動で開始し、退出時にリセットされます。",
      "タイマーモード", "ゲーム内時間(IGT・メニューで停止)、実時間(RTA)、または両方を選択します。",
      "タイマー位置", "コースタイマーを表示する画面上の位置を選択します。",
      "タイマーサイズ", "画面上のコースタイマーの大きさを調整します。",
      "タイマーの色", "タイマーの数字の色を選択します。",
-     "Nextendo Onlineが有効です。Speedrunオプションを有効にするにはNetworkタブでNextendo Onlineを無効にしてください。"},
+     "LAN"},
     {"مؤقت المرحلة", "مؤقت المرحلة",
      "يبدأ مؤقت بنمط Wonder تلقائيا عند دخول المرحلة ويعاد ضبطه عند الخروج.",
      "وضع المؤقت", "اختر وقت اللعب (IGT يتوقف في القائمة) أو الوقت الحقيقي (RTA) أو كليهما.",
      "موضع المؤقت", "موضع ظهور مؤقت المرحلة على الشاشة.",
      "حجم المؤقت", "اضبط حجم مؤقت المرحلة على الشاشة.",
      "لون المؤقت", "اختر لون أرقام المؤقت.",
-     "Nextendo Online نشط. عطل Nextendo Online من تبويب Network لتفعيل خيارات Speedrun."},
+     "LAN"},
     {"Таймер уровня", "Таймер уровня",
      "Автоматически запускает таймер в стиле Wonder при входе на уровень и сбрасывает его при выходе.",
      "Режим таймера", "Выберите игровое время (IGT, пауза в меню), реальное время (RTA) или оба варианта.",
      "Положение таймера", "Место на экране, где отображается таймер уровня.",
      "Размер таймера", "Настройка масштаба таймера на экране.",
      "Цвет таймера", "Выберите цвет цифр таймера.",
-     "Nextendo Online активен. Отключите Nextendo Online на вкладке Network, чтобы включить параметры Speedrun."},
+     "LAN"},
     {"Bölüm Zamanlayıcı", "Bölüm zamanlayıcı",
      "Bir bölüme girdiğinizde Wonder tarzı zamanlayıcıyı otomatik başlatır ve çıkışta sıfırlar.",
      "Zamanlayıcı modu", "Oyun İçi Süre (IGT, menüde durur), Gerçek Süre (RTA) veya ikisini birden seçin.",
      "Zamanlayıcı konumu", "Bölüm zamanlayıcısının ekranda gösterileceği konum.",
      "Zamanlayıcı boyutu", "Ekrandaki bölüm zamanlayıcısının boyutunu ayarlayın.",
      "Zamanlayıcı rengi", "Zamanlayıcı rakamlarının rengini seçin.",
-     "Nextendo Online etkin. Speedrun seçeneklerini açmak için Network sekmesinden Nextendo Online'ı devre dışı bırakın."},
+     "LAN"},
     {"Leveltimer", "Leveltimer",
      "Start automatisch een timer in Wonder-stijl bij het betreden van een level en reset bij verlaten.",
      "Timermodus", "Kies speeltijd (IGT, pauzeert in menu), echte tijd (RTA) of beide.",
      "Timerpositie", "Plaats op het scherm waar de leveltimer wordt getoond.",
      "Timergrootte", "Pas de grootte van de leveltimer op het scherm aan.",
      "Timerkleur", "Kies de kleur van de timercijfers.",
-     "Nextendo Online is actief. Schakel Nextendo Online uit op het tabblad Network om Speedrun-opties in te schakelen."},
+     "LAN"},
     {"关卡计时器", "关卡计时器",
      "进入关卡时自动启动 Wonder 风格计时器，退出关卡时重置。",
      "计时器模式", "选择游戏内时间 (IGT，菜单中暂停)、真实时间 (RTA) 或同时显示。",
      "计时器位置", "在屏幕上显示关卡计时器的位置。",
      "计时器大小", "调整屏幕上关卡计时器的显示大小。",
      "计时器颜色", "选择计时器数字的颜色。",
-     "Nextendo Online 已启用。请在 Network 选项卡中禁用 Nextendo Online 以启用 Speedrun 选项。"},
+     "LAN"},
     {"關卡計時器", "關卡計時器",
      "進入關卡時自動啟動 Wonder 風格計時器，離開關卡時重設。",
      "計時器模式", "選擇遊戲內時間 (IGT，選單中暫停)、真實時間 (RTA) 或同時顯示。",
      "計時器位置", "在螢幕上顯示關卡計時器的位置。",
      "計時器大小", "調整螢幕上關卡計時器的顯示大小。",
      "計時器顏色", "選擇計時器數字的顏色。",
-     "Nextendo Online 已啟用。請在 Network 分頁中停用 Nextendo Online 以啟用 Speedrun 選項。"},
+     "LAN"},
 };
 
 constexpr const char* kSpeedrunPositions[13][6] = {
@@ -2669,7 +2457,7 @@ void speedrun_tab(MenuContext& c) {
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
     const SpeedrunLabels& sl = kSpeedrunLabels[lang];
-    const bool online_on = nextendo::status().enabled;
+    const bool online_on = lan::connected();
     rows::begin("##speedrun", c.height);
     if (online_on) rows::page_note(sl.online_warning);
     rows::section(sl.section);
@@ -3027,30 +2815,25 @@ void cheats_tab(MenuContext& c) {
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
     const CheatsLabels& cl = kCheatsLabels[lang];
-    const bool online_on = nextendo::status().enabled;
     rows::begin("cheats", c.height);
     rows::section(cl.sec_cheats);
-    if (online_on) rows::disable_next();
-    bool inf_time = online_on ? false : s.cheat_inf_time;
-    if (rows::toggle(cl.inf_time_label, &inf_time, false, cl.inf_time_desc) && !online_on) {
+    bool inf_time = s.cheat_inf_time;
+    if (rows::toggle(cl.inf_time_label, &inf_time, false, cl.inf_time_desc)) {
         s.cheat_inf_time = inf_time;
         settings_changed(true);
     }
-    if (online_on) rows::disable_next();
-    bool lives_999 = online_on ? false : s.cheat_999_lives;
-    if (rows::toggle(cl.lives_999_label, &lives_999, false, cl.lives_999_desc) && !online_on) {
+    bool lives_999 = s.cheat_999_lives;
+    if (rows::toggle(cl.lives_999_label, &lives_999, false, cl.lives_999_desc)) {
         s.cheat_999_lives = lives_999;
         settings_changed(true);
     }
-    if (online_on) rows::disable_next();
-    bool max_green_stars = online_on ? false : s.cheat_max_green_stars;
-    if (rows::toggle(cl.max_green_stars_label, &max_green_stars, false, cl.max_green_stars_desc) && !online_on) {
+    bool max_green_stars = s.cheat_max_green_stars;
+    if (rows::toggle(cl.max_green_stars_label, &max_green_stars, false, cl.max_green_stars_desc)) {
         s.cheat_max_green_stars = max_green_stars;
         settings_changed(true);
     }
-    if (online_on) rows::disable_next();
-    bool invincibility = online_on ? false : s.cheat_invincibility;
-    if (rows::toggle(cl.invincibility_label, &invincibility, false, cl.invincibility_desc) && !online_on) {
+    bool invincibility = s.cheat_invincibility;
+    if (rows::toggle(cl.invincibility_label, &invincibility, false, cl.invincibility_desc)) {
         s.cheat_invincibility = invincibility;
         settings_changed(true);
     }

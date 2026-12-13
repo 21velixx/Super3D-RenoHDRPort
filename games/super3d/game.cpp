@@ -16,6 +16,7 @@
 #include <nx/runtime.h>
 #include "overlay/overlay.h"
 #include "platform.h"
+#include "lan.h"
 
 #include <algorithm>
 #include <atomic>
@@ -505,6 +506,7 @@ bool high_fps_interp_enabled() {
 }
 
 void hook_proc_frame(CPU& c) {
+    lan::poll();
     const uint64_t now = plat::monotonic_ns();
     if (!high_fps_interp_enabled()) {
         if (g_interp_was_enabled) {

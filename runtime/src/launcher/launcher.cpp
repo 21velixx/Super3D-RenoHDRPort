@@ -29,7 +29,7 @@
 #include <nx/runtime.h>
 
 #include "discord_rpc.h"
-#include "nextendo_client.h"
+#include "lan_settings.h"
 #include "imgui.h"
 #include "launcher/game_version.h"
 #include "launcher/test_pad.h"
@@ -2051,6 +2051,7 @@ void page_settings() {
     const int lang = std::clamp(overlay::menu_language(), 0, 12);
     const SettingsPageText& st = kSettingsPageText[lang];
     const bool open_profiles = rows::action(st.profiles, "", st.profiles_desc, true);
+    const bool open_lan = rows::action("LAN / Tailscale", "", lan::labels(lang).help, true);
     static constexpr const char* kAspectText[13][3] = {
         {"Aspect ratio", "Takes effect the next time the game starts.", "16:9 (original)"},
         {"Formato schermo", "Si applica al prossimo avvio del gioco.", "16:9 (originale)"},
@@ -2080,6 +2081,18 @@ void page_settings() {
         overlay::toggle();
     rows::end();
     profile_dialog(open_profiles);
+    if (open_lan) ImGui::OpenPopup("LAN / Tailscale");
+    const auto display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({display.x * 0.5f, display.y * 0.5f}, ImGuiCond_Appearing, {0.5f, 0.5f});
+    ImGui::SetNextWindowSize({std::min(display.x * 0.9f, 760 * g_k), 0}, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {26 * g_k, 22 * g_k});
+    bool visible = true;
+    if (ImGui::BeginPopupModal("LAN / Tailscale", &visible, ImGuiWindowFlags_AlwaysAutoResize)) {
+        lan::settings_panel(lang, ImGui::IsWindowAppearing());
+        if (ImGui::Button("OK")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
 }
 
 void page_mods() {
@@ -2191,7 +2204,6 @@ void page_mods() {
 
 void page_cheats() {
     struct CheatsPageText {
-        const char* online_note;
         const char* wiiu_label;
         const char* wiiu_desc;
         const char* analog_label;
@@ -2201,104 +2213,91 @@ void page_cheats() {
     };
     static constexpr CheatsPageText kCheatsPageText[13] = {
         // 0: English
-        {"Nextendo Online is active. Disable Nextendo Online in the Network tab to enable cheats.",
-         "Wii U Movement and Physics",
+        {"Wii U Movement and Physics",
          "Restores the original Wii U movement speed and physics (PlayerConstOld) instead of the faster Switch / Bowser's Fury tuning. Applies on stage load or restart.",
          "360° Analog Control",
          "Disables the 8-way analog stick angle snapping in 3D World for full 360-degree movement.",
          "Disable Depth of Field",
          "Removes the distance blur effect so the entire scene stays sharp."},
         // 1: Italiano
-        {"Nextendo Online è attivo. Disattiva Nextendo Online nella scheda Rete per abilitare i trucchi.",
-         "Movimento e fisica Wii U",
+        {"Movimento e fisica Wii U",
          "Ripristina la velocità di movimento e la fisica originali di Wii U (PlayerConstOld) al posto della taratura più veloce di Switch / Bowser's Fury. Si applica al caricamento del livello o al riavvio.",
          "Controllo analogico a 360°",
          "Disattiva l'aggancio a 8 direzioni della levetta analogica in 3D World per un movimento completo a 360 gradi.",
          "Disattiva profondità di campo",
          "Rimuove l'effetto di sfocatura in lontananza mantenendo nitida tutta la scena."},
         // 2: Deutsch
-        {"Nextendo Online ist aktiv. Deaktiviere Nextendo Online im Tab Netzwerk, um Cheats zu aktivieren.",
-         "Wii U-Bewegung und -Physik",
+        {"Wii U-Bewegung und -Physik",
          "Stellt die ursprüngliche Bewegungsgeschwindigkeit und Physik der Wii U (PlayerConstOld) statt der schnelleren Switch-/Bowser's-Fury-Abstimmung wieder her. Wirkt beim Laden eines Levels oder Neustart.",
          "360°-Analogsteuerung",
          "Deaktiviert die 8-Wege-Winkelrasterung des Analogsticks in 3D World für volle 360-Grad-Bewegung.",
          "Tiefenschärfe deaktivieren",
          "Entfernt die Unschärfe in der Ferne, sodass die gesamte Szene scharf bleibt."},
         // 3: Français
-        {"Nextendo Online est actif. Désactivez Nextendo Online dans l'onglet Réseau pour activer les codes.",
-         "Mouvement et physique Wii U",
+        {"Mouvement et physique Wii U",
          "Restaure la vitesse de déplacement et la physique d'origine de la Wii U (PlayerConstOld) au lieu du réglage plus rapide de Switch / Bowser's Fury. S'applique au chargement d'un niveau ou au redémarrage.",
          "Contrôle analogique à 360°",
          "Désactive l'aimantation sur 8 directions du stick analogique dans 3D World pour un mouvement complet à 360 degrés.",
          "Désactiver la profondeur de champ",
          "Supprime le flou de distance pour garder toute la scène nette."},
         // 4: Español
-        {"Nextendo Online está activo. Desactiva Nextendo Online en la pestaña Red para activar los trucos.",
-         "Movimiento y física de Wii U",
+        {"Movimiento y física de Wii U",
          "Restaura la velocidad de movimiento y la física originales de Wii U (PlayerConstOld) en lugar del ajuste más rápido de Switch / Bowser's Fury. Se aplica al cargar un nivel o reiniciar.",
          "Control analógico de 360°",
          "Desactiva el ajuste angular de 8 direcciones del stick analógico en 3D World para un movimiento completo de 360 grados.",
          "Desactivar profundidad de campo",
          "Elimina el desenfoque de distancia para mantener toda la escena nítida."},
         // 5: 한국어
-        {"Nextendo Online이 활성화되어 있습니다. 치트를 사용하려면 네트워크 탭에서 Nextendo Online을 비활성화하세요.",
-         "Wii U 이동 및 물리",
+        {"Wii U 이동 및 물리",
          "더 빠른 Switch / 바우저 퓨리 조정 대신 원래 Wii U 이동 속도와 물리(PlayerConstOld)를 복원합니다. 스테이지 로드 또는 재시작 시 적용됩니다.",
          "360° 아날로그 조작",
          "3D 월드에서 아날로그 스틱의 8방향 각도 스냅을 꺼서 완전한 360도 이동을 지원합니다.",
          "피사계 심도 끄기",
          "원거리 흐림 효과를 제거하여 화면 전체를 선명하게 유지합니다."},
         // 6: 日本語
-        {"Nextendo Online が有効です。チートを有効にするにはネットワークタブで Nextendo Online を無効にしてください。",
-         "Wii U の移動と物理挙動",
+        {"Wii U の移動と物理挙動",
          "高速化された Switch / フューリーワールド仕様ではなく、元の Wii U 版の移動速度と物理挙動（PlayerConstOld）を復元します。コース読み込み時または再起動時に適用されます。",
          "360° アナログ操作",
          "3Dワールドでアナログスティックの8方向角度スナップを無効にし、完全な360度移動を可能にします。",
          "被写界深度を無効化",
          "遠景のぼかし効果をオフにして、画面全体をはっきり表示します。"},
         // 7: العربية
-        {"Nextendo Online نشط. عطّل Nextendo Online في تبويب الشبكة لتفعيل رموز الغش.",
-         "حركة وفيزياء Wii U",
+        {"حركة وفيزياء Wii U",
          "يستعيد سرعة الحركة والفيزياء الأصلية لجهاز Wii U ‏(PlayerConstOld) بدلاً من الضبط الأسرع في Switch / Bowser's Fury. يُطبّق عند تحميل المرحلة أو إعادة التشغيل.",
          "تحكم تماثلي بزاوية 360°",
          "يعطّل تثبيت زاوية عصا التحكم على 8 اتجاهات في 3D World لحركة كاملة بزاوية 360 درجة.",
          "تعطيل عمق المجال",
          "يزيل تأثير ضبابية المسافة ليحافظ على وضوح المشهد بالكامل."},
         // 8: Русский
-        {"Nextendo Online активен. Отключите Nextendo Online на вкладке Сеть, чтобы включить читы.",
-         "Движение и физика Wii U",
+        {"Движение и физика Wii U",
          "Восстанавливает исходную скорость движения и физику Wii U (PlayerConstOld) вместо более быстрой настройки Switch / Bowser's Fury. Применяется при загрузке уровня или перезапуске.",
          "Аналоговое управление 360°",
          "Отключает привязку аналогового стика к 8 направлениям в 3D World для полного движения на 360 градусов.",
          "Отключить глубину резкости",
          "Убирает размытие вдалеке, сохраняя чёткость всей сцены."},
         // 9: Türkçe
-        {"Nextendo Online etkin. Hileleri etkinleştirmek için Ağ sekmesinde Nextendo Online'ı devre dışı bırakın.",
-         "Wii U Hareketi ve Fiziği",
+        {"Wii U Hareketi ve Fiziği",
          "Daha hızlı Switch / Bowser's Fury ayarı yerine özgün Wii U hareket hızını ve fiziğini (PlayerConstOld) geri yükler. Bölüm yüklenirken veya yeniden başlatmada uygulanır.",
          "360° Analog Kontrol",
          "Tam 360 derece hareket için 3D World'deki 8 yönlü analog çubuk açı kilitlemesini devre dışı bırakır.",
          "Alan derinliğini kapat",
          "Uzaklık bulanıklığı efektini kaldırarak tüm sahneyi net tutar."},
         // 10: Nederlands
-        {"Nextendo Online is actief. Schakel Nextendo Online uit op het tabblad Netwerk om cheats in te schakelen.",
-         "Wii U-beweging en -fysica",
+        {"Wii U-beweging en -fysica",
          "Herstelt de oorspronkelijke Wii U-bewegingssnelheid en -fysica (PlayerConstOld) in plaats van de snellere Switch / Bowser's Fury-afstemming. Wordt toegepast bij het laden van een level of opnieuw opstarten.",
          "360°-analoge besturing",
          "Schakelt de 8-richtingshoekvastklikking van de analoge stick in 3D World uit voor volledige 360-gradenbeweging.",
          "Scherptediepte uitschakelen",
          "Verwijdert de onscherpte in de verte zodat de hele scène scherp blijft."},
         // 11: 简体中文
-        {"Nextendo Online 已启用。请在“网络”选项卡中禁用 Nextendo Online 以启用作弊。",
-         "Wii U 移动与物理",
+        {"Wii U 移动与物理",
          "恢复原版 Wii U 的移动速度与物理效果（PlayerConstOld），而非较快的 Switch / 狂怒世界调校。在加载关卡或重启时生效。",
          "360° 摇杆控制",
          "禁用 3D 世界中模拟摇杆的 8 方向角度吸附，实现完整的 360 度移动。",
          "关闭景深",
          "移除远景模糊效果，使整个画面保持清晰。"},
         // 12: 繁體中文
-        {"Nextendo Online 已啟用。請在「網路」分頁中停用 Nextendo Online 以啟用作弊。",
-         "Wii U 移動與物理",
+        {"Wii U 移動與物理",
          "恢復原版 Wii U 的移動速度與物理效果（PlayerConstOld），而非較快的 Switch / 狂怒世界調校。在載入關卡或重啟時生效。",
          "360° 類比控制",
          "停用 3D 世界中類比搖桿的 8 方向角度吸附，實現完整的 360 度移動。",
@@ -2308,18 +2307,12 @@ void page_cheats() {
     const int lang = std::clamp(overlay::menu_language(), 0, 12);
     const CheatsPageText& ct = kCheatsPageText[lang];
     rows::begin("##cheats", ImGui::GetContentRegionAvail().y);
-    const bool online_on = nextendo::status().enabled;
-    if (online_on) {
-        rows::page_note(ct.online_note);
-    }
     rows::section(lt(LtCheats));
-    bool wiiu = online_on ? false : overlay::wiiu_physics();
-    if (online_on) rows::disable_next();
-    if (rows::toggle(ct.wiiu_label, &wiiu, false, ct.wiiu_desc) && !online_on)
+    bool wiiu = overlay::wiiu_physics();
+    if (rows::toggle(ct.wiiu_label, &wiiu, false, ct.wiiu_desc))
         overlay::set_wiiu_physics(wiiu);
-    bool a360 = online_on ? false : overlay::analog_360();
-    if (online_on) rows::disable_next();
-    if (rows::toggle(ct.analog_label, &a360, false, ct.analog_desc) && !online_on)
+    bool a360 = overlay::analog_360();
+    if (rows::toggle(ct.analog_label, &a360, false, ct.analog_desc))
         overlay::set_analog_360(a360);
     bool disable_dof = overlay::cheat_disable_dof();
     if (rows::toggle(ct.disable_dof_label, &disable_dof, false, ct.disable_dof_desc))

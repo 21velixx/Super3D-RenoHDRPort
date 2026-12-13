@@ -3,6 +3,7 @@
 #include <cstring>
 #include <memory>
 #include "ipc.h"
+#include "lan.h"
 
 namespace nx {
 
@@ -122,7 +123,7 @@ std::shared_ptr<Service> make_ldn_user_service() {
 ServiceRegistrar r_ldn_u("ldn:u", [] {
     return make("ldn:u", [](Service& s) {
         s.cmds[0] = [](IpcCtx& c) {  // CreateUserLocalCommunicationService
-            c.push_object(make_ldn_user_service());
+            c.push_object(lan::enabled() ? lan::service() : make_ldn_user_service());
             return 0u;
         };
     });

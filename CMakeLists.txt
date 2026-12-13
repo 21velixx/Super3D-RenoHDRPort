@@ -243,6 +243,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/svc_settings.cpp
     runtime/src/svc_nfp.cpp
     runtime/src/svc_misc.cpp
+    runtime/src/lan.cpp
     runtime/src/svc_time.cpp
     runtime/src/svc_process.cpp
     runtime/src/hle_fs.cpp

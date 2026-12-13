@@ -1,5 +1,6 @@
 // Networking HLE: offline by default, or real Winsock2/POSIX sockets + Nextendo DNS redirect when online mode is on.
 #include "hle_net.h"
+#include "lan.h"
 
 #include <nx/runtime.h>
 
@@ -55,13 +56,8 @@ bool is_connect_in_progress(int err) {
 
 }  // namespace
 
-bool online_enabled() {
-    static const bool env_on = [] {
-        const char* e = std::getenv("NX_ONLINE_MODE");
-        return e && std::strcmp(e, "1") == 0;
-    }();
-    return env_on;
-}
+bool online_enabled() { return false; }  // Retired internet service.
+bool sockets_enabled() { return lan::enabled(); }
 
 namespace {
 
@@ -281,6 +277,8 @@ bool guest_to_host_addr(uint64_t addr, uint32_t len, sockaddr_in& out) {
     out.sin_family = AF_INET;
     out.sin_port = ld<uint16_t>(addr + 2);
     out.sin_addr.s_addr = ld<uint32_t>(addr + 4);
+    if (lan::enabled() && out.sin_addr.s_addr == lan::guest_peer_be())
+        out.sin_addr.s_addr = lan::peer_be();
     return true;
 }
 
@@ -408,7 +406,7 @@ namespace {
 void ok(CPU& c) { c.x[0] = 0; }
 void no(CPU& c) { c.x[0] = 0; }
 void yes_if_online(CPU& c) {
-    const bool on = net::online_enabled();
+    const bool on = net::sockets_enabled();
     static bool logged = false;
     if (!logged) {
         logged = true;
@@ -417,7 +415,7 @@ void yes_if_online(CPU& c) {
     c.x[0] = on ? 1 : 0;
 }
 void ok_if_online_else_nifm(CPU& c) {
-    const uint32_t res = net::online_enabled() ? 0 : net::kNifmNoNetwork;
+    const uint32_t res = net::sockets_enabled() ? 0 : net::kNifmNoNetwork;
     static bool logged = false;
     if (!logged) {
         logged = true;
@@ -450,6 +448,7 @@ void show_error_variant(CPU& c) {
 }
 
 uint32_t detect_local_ipv4_be() {
+    if (lan::enabled()) return lan::guest_local_be();
     static const uint32_t cached = []() -> uint32_t {
         net::ensure_wsa();
         net::HostSocket s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -478,7 +477,7 @@ uint32_t detect_local_ipv4_be() {
 }
 
 void nifm_get_primary_ip(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         c.x[0] = net::kNifmNoNetwork;
         return;
     }
@@ -489,7 +488,7 @@ void nifm_get_primary_ip(CPU& c) {
 }
 
 void nifm_get_internet_status(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         c.x[0] = net::kNifmNoNetwork;
         return;
     }
@@ -502,7 +501,7 @@ void nifm_get_internet_status(CPU& c) {
 }
 
 void nifm_get_ip_config(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         c.x[0] = net::kNifmNoNetwork;
         return;
     }
@@ -521,7 +520,7 @@ void nifm_get_ip_config(CPU& c) {
 }
 
 void nifm_get_proxy(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         c.x[0] = net::kNifmNoNetwork;
         return;
     }
@@ -540,7 +539,7 @@ void nsd_get_env(CPU& c) {
 }
 
 void nsd_resolve_ex(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         c.x[0] = net::kGenericFail;
         return;
     }
@@ -562,8 +561,8 @@ void nsd_resolve_ex(CPU& c) {
 }
 
 void sock_init(CPU& c) {
-    log("socket: Initialize (online=%d)", int(net::online_enabled()));
-    if (net::online_enabled()) {
+    log("socket: Initialize (online=%d)", int(net::sockets_enabled()));
+    if (net::sockets_enabled()) {
         std::lock_guard lk(net::g_net_mu);
         net::ensure_wsa();
     }
@@ -571,7 +570,7 @@ void sock_init(CPU& c) {
 }
 
 void sock_socket(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         net::g_last_errno = 50;
         c.x[0] = uint64_t(-1);
         return;
@@ -632,6 +631,7 @@ void sock_connect(CPU& c) {
         }
         s = it->second.sock;
     }
+    if (lan::enabled() && sin.sin_addr.s_addr != lan::peer_be()) {net::g_last_errno=13; c.x[0]=uint64_t(-1); return;}
     const int rc = ::connect(s, reinterpret_cast<const sockaddr*>(&sin), sizeof(sin));
     static int conn_logs = 0;
     if (conn_logs < 64) {
@@ -741,6 +741,11 @@ void sock_getname_impl(CPU& c, bool peer) {
         }
         c.x[0] = uint64_t(int64_t(net::capture_host_error()));
         return;
+    }
+    if (lan::enabled()) {
+        auto& ip = sin.sin_addr.s_addr;
+        if (ip == lan::local_be()) ip = lan::guest_local_be();
+        else if (ip == lan::peer_be()) ip = lan::guest_peer_be();
     }
     if (sa_ptr && len_ptr) {
         const uint32_t avail = ld<uint32_t>(len_ptr);
@@ -1021,6 +1026,7 @@ void sock_bind(CPU& c) {
         }
         s = it->second.sock;
     }
+    if (lan::enabled()) sin.sin_addr.s_addr = lan::local_be();
     const int brc = ::bind(s, reinterpret_cast<const sockaddr*>(&sin), sizeof(sin));
     static int bind_logs = 0;
     if (bind_logs < 10) {
@@ -1060,6 +1066,17 @@ void sock_sendto(CPU& c) {
             net::g_last_errno = 22;
             c.x[0] = uint64_t(-1);
             return;
+        }
+        if (lan::enabled()) {
+            auto& ip = sin.sin_addr.s_addr;
+            if (ip == INADDR_BROADCAST || ip == (lan::guest_local_be() | htonl(255))) ip = lan::peer_be();
+            if (ip != lan::peer_be()) {
+                static int denied = 0;
+                if (denied++ < 10) log("lan: blocked SendTo ip=%#x port=%u", ntohl(ip), ntohs(sin.sin_port));
+                net::g_last_errno = 13;
+                c.x[0] = uint64_t(-1);
+                return;
+            }
         }
         sa = reinterpret_cast<const sockaddr*>(&sin);
         salen = sizeof(sin);
@@ -1135,6 +1152,17 @@ void sock_recvfrom(CPU& c) {
     if (recvd < 0) {
         return;
     }
+    if (lan::enabled() && addr_ptr) {
+        if (sin.sin_addr.s_addr != lan::peer_be()) {
+            net::set_guest_errno(11);
+            c.x[0] = uint64_t(-1);
+            return;
+        }
+        sin.sin_addr.s_addr = lan::guest_peer_be();
+        static int logged = 0;
+        if (logged++ < 8) log("lan: guest RecvFrom source=%#x port=%u bytes=%d",
+                              ntohl(sin.sin_addr.s_addr), ntohs(sin.sin_port), recvd);
+    }
     if (addr_ptr) net::host_to_guest_addr(sin, addr_ptr, len_ptr);
     net::record_op("RecvFrom", fd, recvd);
     c.x[0] = uint64_t(int64_t(recvd));
@@ -1200,7 +1228,7 @@ void sock_setsockopt(CPU& c) {
 }
 
 void sock_poll(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         net::g_last_errno = 50;
         c.x[0] = uint64_t(-1);
         return;
@@ -1299,7 +1327,7 @@ void sock_poll(CPU& c) {
 }
 
 void sock_eventfd(CPU& c) {
-    if (!net::online_enabled()) {
+    if (!net::sockets_enabled()) {
         net::g_last_errno = 50;
         c.x[0] = uint64_t(-1);
         return;

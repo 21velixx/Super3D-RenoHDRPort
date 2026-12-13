@@ -5,7 +5,7 @@
 
 namespace nx::net {
 
-// True when Nextendo / online networking is enabled (via NX_ONLINE_MODE=1 or settings).
+// Internet service availability is separate from local wireless sockets.
 bool online_enabled();
 
 // Returns the original Nintendo hostname last resolved to this IPv4 address (network byte order),
