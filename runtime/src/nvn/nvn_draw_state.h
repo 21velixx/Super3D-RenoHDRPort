@@ -142,8 +142,6 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
 // vkUpdateDescriptorSets for what build_sets made, then the sets bound at `point`.
 void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayout& layout);
 Upload zero_stream();  // 64 zero bytes for vertex binding 15
-// draw_inputs, with 16- and 32-bit indices through dedup_upload.
-bool draw_inputs_shared(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in);
 std::vector<WriteBack>& separate_write_backs();  // NX_COMPUTE_SEPARATE=1: a write-back per binding
 void sets_begin_submit();
 void sets_log();

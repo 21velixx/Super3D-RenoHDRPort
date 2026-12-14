@@ -833,24 +833,6 @@ Upload zero_stream() {
     return z;
 }
 
-// draw_inputs (nvn_written.cpp) with the indices shared: a mesh drawn in several passes of a submit (depth, shadows,
-// colour) had its index buffer copied each time. Guest bytes, like the vertex streams, so dedup's rule holds; 8-bit
-// indices are widened per draw as before.
-bool draw_inputs_shared(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in) {
-    if (!indexed || draw_slow(kSlowUploads) || vk_index_type(c.mask) == VK_INDEX_TYPE_UINT8_EXT)
-        return draw_inputs(cb, vs, indexed, c, in);
-    draw_inputs(cb, vs, false, c, in);  // the vertex streams
-    PoolSlice slice{};
-    const uint8_t* p = guest_bytes_pool(c.a[0], &slice);
-    if (!p) return false;
-    in.index_type = vk_index_type(c.mask);
-    uint64_t bytes = uint64_t(uint32_t(c.i[0])) * index_size(c.mask);
-    if (!written_read(cb, p, bytes, bytes, index_size(c.mask), in.index) &&
-        !static_buf_upload(cb, p, bytes, bytes, 16, slice, in.index))
-        in.index = dedup_upload(p, bytes, bytes, 16);
-    return true;
-}
-
 void sets_begin_submit() {
     handles_reset();
     g_bound_desc = BoundDesc{};

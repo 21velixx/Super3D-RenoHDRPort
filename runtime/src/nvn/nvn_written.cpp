@@ -272,6 +272,8 @@ static uint64_t dynamic_vertex_used_size(const ShaderInfo* vs, uint32_t stream, 
 }
 
 bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in) {
+    // Keep the index stream available when trimming vertex uploads. Sparse submeshes can
+    // reference vertices far beyond the index count. The index upload below is already shared.
     const uint32_t idx_count = indexed ? uint32_t(c.i[0]) : 0;
     PoolSlice idx_slice{};
     const uint8_t* idx_p = nullptr;
@@ -357,7 +359,7 @@ void check_vertex_ranges(const ShaderInfo* vs, const ShaderInfo* fs, bool indexe
         const Range& r = g_state.vertex_buffers[va.stream];
         uint64_t last = st.divisor ? inst_hi / st.divisor : hi;
         uint64_t end = last * st.stride + va.offset + vk_block_bytes(vk_vertex_format(va.format));
-        uint64_t copied = r.address && guest_bytes(r.address) ? std::min<uint64_t>(r.size, 64ull << 20) : 0;
+        const uint64_t copied = in.vertex_size[va.stream];
         if (end <= copied) continue;
         found++;
         static std::map<std::string, uint64_t> seen;

@@ -619,7 +619,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     // Vertex and index data before the pass begins: a range a dispatch of this submit wrote may need a GPU copy
     // (nvn_written.cpp), which cannot be recorded inside a pass.
     DrawInputs in;
-    if (!draw_inputs_shared(cb, vs, indexed, c, in)) {
+    if (!draw_inputs(cb, vs, indexed, c, in)) {
         g_stats.no_indices++;
         return false;
     }
