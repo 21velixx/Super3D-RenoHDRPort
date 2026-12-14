@@ -74,7 +74,7 @@ constexpr GameOffsets kOffsets100 = {
     0x964e80,
     0x72fff0,
     0x412f00,
-    {0x86ead0, 0x870a20, 0x870d00, 0x870fe0, 0x871180, 0x8717c0, 0x871c60, 0x872180, 0x8724e0, 0x9755b0, 0x975ba0},
+    {0x86ead0, 0x870a20, 0x870d00, 0x870fe0, 0x871180, 0x8717c0, 0x871c60, 0x872180, 0x8724e0, 0x9755a0, 0x975b90},
     0x82c080,
     0x82c090,
     0x82c0e0,
@@ -100,7 +100,7 @@ constexpr GameOffsets kOffsets122 = {
     0x96bd40,
     0x735e40,
     0x418930,
-    {0x874c10, 0x876b60, 0x876e40, 0x877120, 0x8772c0, 0x877900, 0x877d40, 0x878260, 0x8785c0, 0x97c4a0, 0x97ca90},
+    {0x874c10, 0x876b60, 0x876e40, 0x877120, 0x8772c0, 0x877900, 0x877d40, 0x878260, 0x8785c0, 0x97c490, 0x97ca80},
     0x831fa0,
     0x831fb0,
     0x832000,
@@ -303,6 +303,77 @@ void camera_apply(uint64_t kit, float alpha) {
 
 // ---- 3D Skeleton / Model Interpolation ----------------------------------------------------------
 
+// The prepass builds actor contact shadows from a list of projected volumes.
+// Unlike model skeletons these are already in world space, and the game
+// alternates their backing storage every tick. Match slots only across
+// continuous lists, never use a previous tick's pointers for a new frame.
+struct ContactShadow {
+    uint64_t volume;
+    uint32_t type;
+    Vec3 center;
+};
+
+struct ContactShadowHistory {
+    uint64_t owner = 0;
+    uint32_t tick = 0;
+    std::vector<ContactShadow> prev, curr;
+    bool applied = false;
+
+    static void set_center(uint64_t volume, Vec3 p) {
+        st<float>(volume + 0x34, p.x);
+        st<float>(volume + 0x44, p.y);
+        st<float>(volume + 0x54, p.z);
+    }
+
+    void restore() {
+        if (!applied) return;
+        for (const auto& s : curr) set_center(s.volume, s.center);
+        applied = false;
+    }
+
+    void reset() {
+        restore();
+        owner = 0;
+        prev.clear();
+        curr.clear();
+    }
+
+    void capture(uint64_t light) {
+        // PrePassLightKeeper::Impl, projected volume lists (stride 0x20).
+        // Group 4 contains the dynamic character shadows in both versions.
+        if (!light) return reset();
+        const uint64_t list = light + 0x8c8 + 4 * 0x20;
+        const int count = ld<int32_t>(list);
+        const uint64_t entries = ld<uint64_t>(list + 8);
+        if (!entries || count <= 0 || count > 512) return reset();
+        prev.swap(curr);
+        curr.clear();
+        if (light != owner || tick + 1 != g_logic_tick || prev.size() != size_t(count)) prev.clear();
+        owner = light;
+        tick = g_logic_tick;
+        for (int i = 0; i < count; ++i) {
+            const uint64_t v = ld<uint64_t>(entries + i * 8);
+            if (!v) return reset();
+            curr.push_back({v, ld<uint32_t>(v), {ld<float>(v + 0x34), ld<float>(v + 0x44), ld<float>(v + 0x54)}});
+        }
+    }
+
+    void apply(uint64_t light, float alpha) {
+        if (!light || light != owner || prev.empty() || tick != g_logic_tick || alpha >= 0.999f) return;
+        for (size_t i = 0; i < curr.size(); ++i) {
+            const auto& a = prev[i];
+            const auto& b = curr[i];
+            const Vec3 delta = vsub(b.center, a.center);
+            // Reject recycled slots, teleports and invalid coordinates.
+            if (a.type != b.type || !(vdot(delta, delta) < 100.0f * 100.0f)) continue;
+            set_center(b.volume, vlerp(a.center, b.center, alpha));
+            applied = true;
+        }
+    }
+};
+
+ContactShadowHistory g_contact_shadows;
+
 struct SkelHistory {
     uint32_t tick = 0;
     uint32_t blended_frame = 0;
@@ -324,6 +395,7 @@ uint64_t g_prof_draw_ns = 0;
 uint64_t g_prof_interp_ns = 0;
 
 void models_restore() {
+    g_contact_shadows.restore();
     for (SkelHistory* h : g_blended_skels) {
         if (h->applied && h->world_addr) {
             std::memcpy(reinterpret_cast<void*>(h->world_addr), h->saved.data(), h->saved.size() * sizeof(float));
@@ -336,6 +408,7 @@ void models_restore() {
 void models_reset() {
     models_restore();
     g_skel_history.clear();
+    g_contact_shadows.reset();
 }
 
 void interpolate_model_keeper(CPU& c, uint64_t keeper, int32_t draw_buf_idx) {
@@ -1352,10 +1425,13 @@ void hook_game_system_movement(CPU& c) {
         g_bf_cams_calced.clear();
         g_bf_pending_dyaw = 0.0f;
         g_bf_pending_dpitch = 0.0f;
+        // Movement can unload the scene on any tick, including the last one.
+        const auto kit_invalidated = [&] {
+            return kit && (ld<uint64_t>(game_sys + 0x10) != seq || ld<uint64_t>(seq + 0x78) != scene ||
+                           !ld<uint8_t>(scene + 0x80) || ld<uint64_t>(scene + 0x90) != kit);
+        };
         for (int t = 1; t < g_ticks_this_frame; ++t) {
-            // Movement can unload the scene and invalidate the captured graphics kit.
-            if (kit && (ld<uint64_t>(game_sys + 0x10) != seq || ld<uint64_t>(seq + 0x78) != scene ||
-                        !ld<uint8_t>(scene + 0x80) || ld<uint64_t>(scene + 0x90) != kit)) {
+            if (kit_invalidated()) {
                 g_last_ticked_kit = 0;
                 return;
             }
@@ -1374,8 +1450,16 @@ void hook_game_system_movement(CPU& c) {
             g_orig_game_system_movement(c);
         }
         g_prof_move_ns += plat::monotonic_ns() - t_m0;
+        if (kit_invalidated()) {
+            g_last_ticked_kit = 0;
+            g_contact_shadows.reset();
+            return;
+        }
         if (kit) g_last_ticked_kit = kit;
         if (high_fps_interp_enabled() && kit) {
+            const uint64_t light_impl = prepass_light_impl(kit);
+            g_contact_shadows.capture(light_impl);
+            g_contact_shadows.apply(light_impl, g_alpha);
             camera_capture(kit);
             camera_apply(kit, g_alpha);
             // Re-run preDrawGraphics so GPU camera/view UBOs match g_alpha instead of staying at alpha=1.0.
@@ -1389,6 +1473,7 @@ void hook_game_system_movement(CPU& c) {
     // Draw-only frame: apply interpolated camera, then run preDrawGraphics (so DynamicTextureAllocator
     // frees stay balanced) while preserving PrePassLightKeeper->impl+0x174c. Skip updateGraphics
     // so light/shadow/graphics request lists from the last 60 Hz tick are not cleared or rotated.
+    g_contact_shadows.apply(prepass_light_impl(kit), g_alpha);
     camera_apply(kit, g_alpha);
     run_pre_draw_graphics(c, kit);
 }
