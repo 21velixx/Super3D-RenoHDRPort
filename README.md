@@ -62,6 +62,8 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 - **OS:** Windows 10/11 (64-bit) or Linux (x86-64)
 - **GPU:** Vulkan 1.3 capable GPU with up-to-date drivers *(older Vulkan 1.2 GPUs such as NVIDIA Kepler GTX 600/700 series are not supported)*
 
+Windows and Linux builds select x86-64-v3 (AVX2) or x86-64-v2 (including SSE4.2 and POPCNT) at startup. Keep both runtime modules beside the executable. If you move an installation between CPU tiers, run game setup again on the destination PC.
+
 ### Estimated Hardware Requirements
 
 > **Note:** These specs are approximate estimates based on how the runtime behaves — only an RTX 5060 Ti has been extensively tested so far.

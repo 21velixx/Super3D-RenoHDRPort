@@ -217,10 +217,11 @@ def pack_kit(kit, a):
         copy(os.path.join(REPO, "tools", "check_game_dll.py"), os.path.join(kit, "check_game_dll.py"))
         pack_python(a.python, site, os.path.join(kit, "python"))
         py = os.path.join(kit, "python", "python.exe")
-    kit_id = subprocess.run([py, "-I", "-B", os.path.join(kit, "gamebuild.py"), "id"], capture_output=True, text=True,
-                            check=True).stdout.strip()
-    with open(os.path.join(kit, "kit-id.txt"), "w", newline="\n") as f:
-        f.write(kit_id + "\n")
+    for tier, filename in ((2, "kit-id-v2.txt"), (3, "kit-id.txt")):
+        kit_id = subprocess.run([py, "-I", "-B", os.path.join(kit, "gamebuild.py"), "id", "--tier", str(tier)],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        with open(os.path.join(kit, filename), "w", newline="\n") as f:
+            f.write(kit_id + "\n")
     return kit_id
 
 
@@ -552,7 +553,7 @@ def main():
     if WIN:
         # super3d_game.dll is always compiled with the llvm-mingw kit (libc++/libunwind).
         runtime_dlls = ["libc++.dll", "libunwind.dll"]
-        exe_data = open(os.path.join(a.build, exe), "rb").read().lower()
+        exe_data = open(os.path.join(a.build, f"{GAME.lower()}_runtime_v3.dll"), "rb").read().lower()
         if b"libstdc++-6.dll" in exe_data:
             runtime_dlls += ["libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll"]
         runtime_dlls.append("renhdrum.dll")
@@ -562,6 +563,9 @@ def main():
             raise SystemExit(f"{a.build}: no {f} (a build with NX_GAME_LIBRARY=ON)")
         copy(os.path.join(a.build, f), os.path.join(folder, f))
     # The runtime selects launcher or direct game boot from its executable name.
+    for tier in (2, 3):
+        module = f"{GAME.lower()}_runtime_v{tier}" + (".dll" if WIN else ".so")
+        copy(os.path.join(a.build, module), os.path.join(folder, module))
     launcher_exe = f"{GAME}-launcher" + (".exe" if WIN else "")
     copy(os.path.join(a.build, exe), os.path.join(folder, launcher_exe))
     if os.path.isfile(os.path.join(a.build, f"{GAME}_game.dll")) or os.path.isfile(os.path.join(a.build, f"lib{GAME}_game.so")):

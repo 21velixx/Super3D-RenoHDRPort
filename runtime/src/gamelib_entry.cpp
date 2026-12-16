@@ -29,6 +29,12 @@ uint32_t uw_aspect_bits() { return g_host.uw_aspect_bits(); }
 
 }  // namespace nx
 
+// Only the compatibility build carries this marker. Older unmarked libraries
+// were compiled for v3 and cannot be called on a v2 machine.
+#if NX_CPU_TIER == 2
+NX_GAMELIB_EXPORT void nx_gamelib_v2() {}
+#endif
+
 NX_GAMELIB_EXPORT const nx::GameLib* nx_gamelib_bind(const nx::GameLibHost* host) {
     static const nx::GameLib lib = {nx::gamelib_layout(), NX_GAME_NAME, &nx_module_main, &nx_module_sdk};
     if (!host || host->layout != nx::gamelib_layout()) return &lib;  // (the program sees the mismatch and stops)

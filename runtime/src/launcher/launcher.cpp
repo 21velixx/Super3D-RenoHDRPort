@@ -123,7 +123,11 @@ Kit find_kit() {
     if (file(kit / "setup_game.py")) {
         k.script = str(kit / "setup_game.py");
         k.python = py.is_absolute() ? str(py) : "python3";
+#if NX_CPU_TIER == 2
+        std::ifstream f(kit / "kit-id-v2.txt");
+#else
         std::ifstream f(kit / "kit-id.txt");
+#endif
         std::getline(f, k.id);
     } else {
         // Fallback for local CMake builds (e.g. build-git-win): locate checkout tools/ and portable python.
@@ -204,6 +208,19 @@ Status check_status(const Kit& kit) {
 #if NX_GAME_LIBRARY
     const std::string built = read_line(d / "game" / "build-id.txt", "kit");
     const std::string local_lib = str(d / "game" / NX_GAMELIB_FILE);
+#if NX_CPU_TIER == 2
+    // Also cover developer libraries beside the executable and NX_GAMELIB.
+    if (!probe_game_lib(game_lib_path(), s.why)) {
+        s.ready = Ready::Rebuild;
+        return s;
+    }
+#elif NX_CPU_TIER == 3
+    if (read_line(d / "game" / "build-id.txt", "cpu") == "v2") {
+        s.ready = Ready::Rebuild;
+        s.why = "Rebuild the game code in the launcher to enable AVX2 on this PC.";
+        return s;
+    }
+#endif
     if (!kit.id.empty() && !built.empty() && built != kit.id && game_lib_path() == local_lib) {
         std::string abi_why;
         if (!probe_game_lib(local_lib, abi_why)) {
