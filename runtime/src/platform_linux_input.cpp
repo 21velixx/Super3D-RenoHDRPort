@@ -26,6 +26,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "overlay/overlay.h"
 #include "overlay/settings.h"
 #include "platform.h"
+#include "gyro_sensitivity.h"
 #include "platform_linux.h"
 #include "svc_am.h"
 
@@ -169,6 +170,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     nvn::set_hdr(s.hdr != 0, s.hdr_peak, s.hdr_paper_white, s.hdr_highlights, s.hdr_highlight_start);
     nvn::set_hdr_sdr_eotf(s.hdr_sdr_eotf);
     nvn::set_hdr_grading(s.hdr_exposure, s.hdr_contrast, s.hdr_shadows, s.hdr_saturation, s.hdr_highlight_saturation);
+    controller_gyro.set(s.gyro_horizontal, s.gyro_vertical);
     g_rumble_strength = std::clamp(s.rumble, 0, 100);
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot] = std::clamp(s.pad_left_deadzones[slot], 0, 34);
@@ -418,6 +420,7 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
             float v[3]{};
             if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_GYRO) && SDL_GetGamepadSensorData(pad, SDL_SENSOR_GYRO, v, 3)) {
                 out.gyro[0] = v[0] * kInvTwoPi; out.gyro[1] = -v[2] * kInvTwoPi; out.gyro[2] = v[1] * kInvTwoPi;
+                controller_gyro.apply(out.gyro);
                 out.connected = true;
             }
             if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_ACCEL) && SDL_GetGamepadSensorData(pad, SDL_SENSOR_ACCEL, v, 3)) {

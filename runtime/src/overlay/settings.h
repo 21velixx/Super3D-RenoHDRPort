@@ -67,6 +67,8 @@ struct Settings {
     int title_quit_button = CtlMinus;
     bool stick_touch_pointer = false;  // hold R + move Right Stick to move touch pointer, R3 to touch
     int stick_touch_sensitivity = 100; // right stick touch pointer speed multiplier, percent (25..300)
+    int gyro_horizontal = 100;
+    int gyro_vertical = 100;
     int mouse_sensitivity = 100;   // mouse camera sensitivity, percent (10..300)
     int mouse_left_action = 1;     // 0=Off, 1=Action(Tap), 2=Drop Item(D-Up), 3..11=buttons
     int mouse_right_action = 2;

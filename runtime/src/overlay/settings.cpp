@@ -97,6 +97,8 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "stick_touch_pointer=%d", &v) == 1) s.stick_touch_pointer = v != 0;
         else if (std::sscanf(l, "stick_touch_sensitivity=%d", &v) == 1)
             s.stick_touch_sensitivity = std::clamp(v, 25, 300);
+        else if (std::sscanf(l, "gyro_horizontal=%d", &v) == 1) s.gyro_horizontal = std::clamp(v, 10, 500);
+        else if (std::sscanf(l, "gyro_vertical=%d", &v) == 1) s.gyro_vertical = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "mouse_left_action=%d", &v) == 1) s.mouse_left_action = std::clamp(v, 0, 11);
         else if (std::sscanf(l, "mouse_right_action=%d", &v) == 1) s.mouse_right_action = std::clamp(v, 0, 11);
@@ -179,6 +181,8 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\ntitle_quit_button=" << s.title_quit_button
       << "\nmouse_camera=" << s.mouse_camera << "\nstick_touch_pointer=" << s.stick_touch_pointer
       << "\nstick_touch_sensitivity=" << s.stick_touch_sensitivity
+      << "\ngyro_horizontal=" << s.gyro_horizontal
+      << "\ngyro_vertical=" << s.gyro_vertical
       << "\nmouse_sensitivity=" << s.mouse_sensitivity
       << "\nmouse_left_action=" << s.mouse_left_action << "\nmouse_right_action=" << s.mouse_right_action
       << "\ncamera_sensitivity=" << s.camera_sensitivity << "\nfov_scale=" << s.fov_scale

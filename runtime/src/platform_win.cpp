@@ -54,6 +54,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "dualsense_haptics.h"
 #include "switch2/switch2.h"
 #include "platform.h"
+#include "gyro_sensitivity.h"
 
 namespace nx {
 HWND g_window = nullptr;
@@ -444,6 +445,8 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.audio_mode = s.audio_mode, o.stereo_separation = s.stereo_separation;
     o.language = s.language, o.theme = s.theme, o.game_language = s.game_language, o.memory_limit_gb = s.memory_limit_gb;
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
+    o.gyro_horizontal = s.gyro_horizontal;
+    o.gyro_vertical = s.gyro_vertical;
     o.keyboard_separate = s.keyboard_separate;
     o.title_quit_button = s.title_quit_button;
     o.mouse_camera = s.mouse_camera, o.stick_touch_pointer = s.stick_touch_pointer,
@@ -484,6 +487,8 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.audio_mode = o.audio_mode, s.stereo_separation = o.stereo_separation;
     s.language = o.language, s.theme = o.theme, s.game_language = o.game_language, s.memory_limit_gb = o.memory_limit_gb;
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
+    s.gyro_horizontal = o.gyro_horizontal;
+    s.gyro_vertical = o.gyro_vertical;
     s.keyboard_separate = o.keyboard_separate;
     s.title_quit_button = o.title_quit_button;
     s.mouse_camera = o.mouse_camera, s.stick_touch_pointer = o.stick_touch_pointer,
@@ -590,6 +595,7 @@ static void apply_metrics_settings(const PcMenuState& state) {
 }
 
 static void apply_input_bindings(const PcMenuState& state) {
+    controller_gyro.set(state.gyro_horizontal, state.gyro_vertical);
     g_keyboard_separate.store(state.keyboard_separate);
     g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
     if (!state.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
@@ -646,6 +652,8 @@ static void save_pc_settings() {
          << "\ntitle_quit_button=" << g_pc_settings.title_quit_button
          << "\nstick_touch_pointer=" << g_pc_settings.stick_touch_pointer
          << "\nstick_touch_sensitivity=" << g_pc_settings.stick_touch_sensitivity
+         << "\ngyro_horizontal=" << g_pc_settings.gyro_horizontal
+         << "\ngyro_vertical=" << g_pc_settings.gyro_vertical
          << "\nmouse_sensitivity=" << g_pc_settings.mouse_sensitivity
          << "\nmouse_left_action=" << g_pc_settings.mouse_left_action
          << "\nmouse_right_action=" << g_pc_settings.mouse_right_action
@@ -762,6 +770,10 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             state.stick_touch_pointer = value != 0;
         else if (std::sscanf(line.c_str(), "stick_touch_sensitivity=%d", &value) == 1)
             state.stick_touch_sensitivity = std::clamp(value, 25, 300);
+        else if (std::sscanf(line.c_str(), "gyro_horizontal=%d", &value) == 1)
+            state.gyro_horizontal = std::clamp(value, 10, 500);
+        else if (std::sscanf(line.c_str(), "gyro_vertical=%d", &value) == 1)
+            state.gyro_vertical = std::clamp(value, 10, 500);
         else if (std::sscanf(line.c_str(), "mouse_sensitivity=%d", &value) == 1)
             state.mouse_sensitivity = std::clamp(value, 10, 500);
         else if (std::sscanf(line.c_str(), "mouse_left_action=%d", &value) == 1)
@@ -2731,6 +2743,7 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
             out.gyro[0] = gyro_rad[0] * kInvTwoPi;
             out.gyro[1] = -gyro_rad[2] * kInvTwoPi;
             out.gyro[2] = gyro_rad[1] * kInvTwoPi;
+            controller_gyro.apply(out.gyro);
             out.connected = true;
         }
         if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_ACCEL) &&

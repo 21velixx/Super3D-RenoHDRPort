@@ -102,6 +102,8 @@ struct PcMenuState {
     int title_quit_button = PcMinus;
     bool stick_touch_pointer = false;
     int stick_touch_sensitivity = 100;
+    int gyro_horizontal = 100;
+    int gyro_vertical = 100;
     int mouse_sensitivity = 100;
     int mouse_left_action = 1;     // 0=Off, 1=Action(Tap), 2=Drop Item(D-Up), 3..11=buttons
     int mouse_right_action = 2;
