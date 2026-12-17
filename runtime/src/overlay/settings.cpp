@@ -143,7 +143,7 @@ bool load_settings(const std::string& path, Settings& s) {
             else if (std::sscanf(l, "pad_%d_%d=%d", &slot, &index, &binding) == 3 && slot > 0 && slot < 4 && index >= 0 && index < int(kControlCount) && binding >= 0 && binding < int(kControlCount))
                 s.pad_bindings[size_t(slot)][size_t(index)] = binding;
             else if (std::sscanf(l, "keyboard_%d=%d", &index, &binding) == 2 && index >= 0 && index < int(kControlCount) &&
-                binding >= 0 && binding <= 511)
+                binding >= 0 && (binding <= 511 || (binding >= 1001 && binding <= 1005)))
                 s.keyboard_bindings[size_t(index)] = binding;
             else if (std::sscanf(l, "controller_%d=%d", &index, &binding) == 2 && index >= 0 &&
                      index < int(kControlCount) && binding >= 0 && binding < int(kControlCount))
@@ -152,7 +152,7 @@ bool load_settings(const std::string& path, Settings& s) {
                      index < int(kHotkeyCount) && binding >= 0 && binding <= 511)
                 s.hotkey_bindings[size_t(index)] = binding;
             else if (std::sscanf(l, "keyboard_move_%d=%d", &index, &binding) == 2 && index >= 0 &&
-                     index < int(kMoveCount) && binding >= 0 && binding <= 511)
+                     index < int(kMoveCount) && binding >= 0 && (binding <= 511 || (binding >= 1001 && binding <= 1005)))
                 s.keyboard_move_bindings[size_t(index)] = binding;
         }
     }

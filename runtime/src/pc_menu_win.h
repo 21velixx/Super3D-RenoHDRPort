@@ -7,6 +7,17 @@
 
 namespace nx::plat {
 
+inline int mouse_binding_vk(UINT msg, WPARAM w) {
+    switch (msg) {
+        case WM_LBUTTONDOWN: return VK_LBUTTON;
+        case WM_RBUTTONDOWN: return VK_RBUTTON;
+        case WM_MBUTTONDOWN: return VK_MBUTTON;
+        case WM_XBUTTONDOWN: return GET_XBUTTON_WPARAM(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
+        default: return 0;
+    }
+}
+
+
 constexpr size_t kPcControlCount = 16;
 constexpr size_t kPcHotkeyCount = 4;
 constexpr size_t kPcMoveCount = 4;

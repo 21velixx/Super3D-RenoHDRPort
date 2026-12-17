@@ -47,6 +47,7 @@ std::atomic<bool> g_keyboard_separate{false};
 // bindings are copied into atomics for the input sampling.
 std::mutex g_settings_lock;
 overlay::Settings g_settings;
+constexpr int kMouseBindBase = 1000;
 std::array<std::atomic<int>, overlay::kControlCount> g_key_binding{};
 std::array<std::array<std::atomic<int>, overlay::kControlCount>, 4> g_pad_binding{};
 std::array<std::atomic<int>, 4> g_assignments{};
@@ -219,6 +220,13 @@ void apply_settings(const overlay::Settings& s, bool persist) {
 }
 
 const char* key_name(int scancode) {
+    switch (scancode) {
+        case kMouseBindBase + SDL_BUTTON_LEFT: return "Mouse L";
+        case kMouseBindBase + SDL_BUTTON_RIGHT: return "Mouse R";
+        case kMouseBindBase + SDL_BUTTON_MIDDLE: return "Mouse M";
+        case kMouseBindBase + SDL_BUTTON_X1: return "Mouse 4";
+        case kMouseBindBase + SDL_BUTTON_X2: return "Mouse 5";
+    }
     const char* n = SDL_GetScancodeName(SDL_Scancode(scancode));
     return n && *n ? n : "-";
 }
@@ -667,6 +675,19 @@ bool handle_event(const SDL_Event& e) {
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button >= 1 && e.button.button <= 5) {
+                const int code = kMouseBindBase + e.button.button;
+                if (overlay::capturing_mouse_binding()) {
+                    overlay::key_event(code, overlay::KeyNone, true);
+                    return true;
+                }
+                if (!overlay::wants_mouse()) {
+                    for (const auto& key : g_key_binding)
+                        if (key.load(std::memory_order_relaxed) == code) return true;
+                    for (const auto& key : g_move_bindings)
+                        if (key.load(std::memory_order_relaxed) == code) return true;
+                }
+            }
             const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
             if (down) {
                 extern std::atomic<uint64_t> g_last_mouse_ns;
@@ -818,7 +839,12 @@ void sample_input() {
         const bool* k = SDL_GetKeyboardState(&count);
         const int ff_sc = g_hotkey_bindings[3].load(std::memory_order_relaxed);
         tab = ff_sc > 0 && ff_sc < count && k[ff_sc];  // fast-forward (hle_vi.cpp)
-        auto held = [&](int sc) { return sc > 0 && sc < count && k[sc]; };
+        const auto buttons = overlay::wants_mouse() ? 0u : SDL_GetMouseState(nullptr, nullptr);
+        auto held = [&](int sc) {
+            if (sc >= kMouseBindBase + 1 && sc <= kMouseBindBase + 5)
+                return (buttons & SDL_BUTTON_MASK(sc - kMouseBindBase)) != 0;
+            return sc > 0 && sc < count && k[sc];
+        };
         auto is_bound = [](int sc) {
             for (const auto& b : g_key_binding)
                 if (b.load() == sc) return true;

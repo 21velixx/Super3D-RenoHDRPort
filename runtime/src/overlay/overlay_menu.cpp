@@ -164,10 +164,10 @@ constexpr const char* kPositions[13][4] = {
     {"左上", "右上", "左下", "右下"},
 };
 constexpr const char* kHeaders[13][2] = {
-    {"Keyboard", "Controller"}, {"Tastiera", "Controller"}, {"Tastatur", "Controller"}, {"Clavier", "Manette"},
-    {"Teclado", "Mando"}, {"키보드", "컨트롤러"}, {"キーボード", "コントローラー"}, {"لوحة المفاتيح", "وحدة التحكم"},
-    {"Клавиатура", "Контроллер"}, {"Klavye", "Kontrolcü"}, {"Toetsenbord", "Controller"},
-    {"键盘", "控制器"}, {"鍵盤", "控制器"}};
+    {"Keyboard + Mouse", "Controller"}, {"Tastiera + mouse", "Controller"}, {"Tastatur + Maus", "Controller"}, {"Clavier + souris", "Manette"},
+    {"Teclado + ratón", "Mando"}, {"키보드 + 마우스", "컨트롤러"}, {"キーボード＋マウス", "コントローラー"}, {"لوحة المفاتيح والفأرة", "وحدة التحكم"},
+    {"Клавиатура и мышь", "Контроллер"}, {"Klavye + Fare", "Kontrolcü"}, {"Toetsenbord + muis", "Controller"},
+    {"键盘和鼠标", "控制器"}, {"鍵盤和滑鼠", "控制器"}};
 // Secondary option names and section headings not covered by the main label table.
 constexpr const char* kCommon[13][12] = {
     {"Display", "Image", "Frame pacing", "Upscaling", "FSR sharpness", "Anti-aliasing", "Anisotropic filtering", "VSync", "Rumble", "Game", "Quit game", "Menu language"},

@@ -11,6 +11,9 @@ int main() {
     auto path = fs::temp_directory_path() / ("wonder-input-" + std::to_string(std::random_device{}()) + ".ini");
     o::Settings s;
     s.player_devices = {3, 2, 4, 1};
+    // Windows virtual keys and SDL mouse buttons must survive a restart.
+    s.keyboard_bindings = {1, 2, 4, 5, 6, 1001, 1002, 1003, 1004, 1005};
+    s.keyboard_move_bindings[0] = 1005;
     s.keyboard_separate = true;
     s.button_icons = 3;
     s.pad_custom_mask[1] = 1u << o::CtlA;
@@ -22,6 +25,8 @@ int main() {
     o::Settings loaded;
     assert(o::load_settings(path.string(), loaded));
     assert(loaded.player_devices == s.player_devices && loaded.keyboard_separate);
+    assert(loaded.keyboard_bindings == s.keyboard_bindings);
+    assert(loaded.keyboard_move_bindings[0] == 1005);
     assert(loaded.button_icons == 3);
     assert(loaded.hdr == 1 && loaded.hdr_peak == 1200 && loaded.hdr_paper_white == 250);
     assert(loaded.hdr_highlights == 0 && loaded.hdr_highlight_start == 175);
