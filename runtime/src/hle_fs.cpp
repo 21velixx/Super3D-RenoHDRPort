@@ -23,7 +23,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include <unistd.h>
 #endif
 
-#include "bffnt_button_remap.h"
+#include "title_quit_layout.h"
 #include <nx/runtime.h>
 #include <nx/game.h>
 
@@ -341,11 +341,12 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
     }
     FILE* f = plat::fopen_utf8(utf8(p), (mode & 2) ? "r+b" : "rb");
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-    if (f && guest.size() >= 13 && guest.compare(guest.size() - 13, 13, "/FontData.szs") == 0) {
+    const bool title = title_quit::enabled && guest.ends_with("/RCS_TopMenu.szs");
+    if (f && (title || guest.ends_with("/FontData.szs"))) {
         const plat::ButtonPromptConfig cfg = plat::button_prompt_config();
         const bool default_nintendo = (cfg.style == 1 && cfg.bindings[0] == 1 && cfg.bindings[1] == 0 &&
                                        cfg.bindings[2] == 3 && cfg.bindings[3] == 2);
-        if (!default_nintendo) {
+        if (title || !default_nintendo) {
             std::fseek(f, 0, SEEK_END);
             const long sz = std::ftell(f);
             std::fseek(f, 0, SEEK_SET);
@@ -353,13 +354,14 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
                 std::vector<uint8_t> raw((size_t(sz)));
                 if (std::fread(raw.data(), 1, raw.size(), f) == raw.size()) {
                     std::vector<uint8_t> patched;
-                    if (remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)) {
+                    if (title ? title_quit::patch_layout(raw, patched) : remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)) {
                         if (FILE* vf = std::tmpfile()) {
                             std::fwrite(patched.data(), 1, patched.size(), vf);
                             std::fflush(vf);
                             std::fclose(f);
                             f = vf;
-                            log("fs: remapped FontData.szs button icons (style %d)", cfg.style);
+                            if (title) title_quit::patched = true;
+                            else log("fs: remapped FontData.szs button icons (style %d)", cfg.style);
                         }
                     }
                 }

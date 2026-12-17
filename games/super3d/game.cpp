@@ -17,6 +17,7 @@
 #include "overlay/overlay.h"
 #include "platform.h"
 #include "lan.h"
+#include "title_quit_layout.h"
 
 #include <algorithm>
 #include <atomic>
@@ -716,8 +717,44 @@ void hook_proc_frame(CPU& c) {
     }
 }
 
+Fn orig_top_menu_select = nullptr, set_title_text = nullptr;
+
+// The selector's nerve is called only while choosing between the two games.
+void hook_top_menu_select(CPU& c) {
+    const unsigned tick = title_quit::tick.load();
+    const bool entered = tick - title_quit::last_menu.exchange(tick) > 1;
+    const int action = overlay::title_quit_button();
+    if (title_quit::requested.exchange(-1) == action && !entered &&
+        !overlay::is_open() && !overlay::wants_keyboard()) {
+        log("title: held action %d to quit", action);
+        plat::exit_process(0);
+    }
+    static int displayed = -1;
+    if (set_title_text && title_quit::patched && (entered || displayed != action)) {
+        const auto text = title_quit::hint(action);
+        if (text.size() < 96) {
+            CPU tmp = c;
+            const auto sp = tmp.x[31] -= 0x100;
+            std::memcpy(reinterpret_cast<void*>(sp + 32), "TxtPCQuit", 10);
+            std::memcpy(reinterpret_cast<void*>(sp + 64), text.c_str(), (text.size() + 1) * 2);
+            tmp.x[0] = ld<uint64_t>(c.x[1]) + 8; // TopMenu's IUseLayout
+            tmp.x[1] = sp + 32;
+            tmp.x[2] = sp + 64;
+            tmp.x[3] = 0;
+            tmp.x[4] = 0xffffffffu;
+            set_title_text(tmp);
+            displayed = action;
+            log("title: quit hint action=%d", action);
+        }
+    }
+    orig_top_menu_select(c);
+}
+
 void hook_controller_calc(CPU& c) {
-    if (g_run_calc) g_orig_controller_calc(c);
+    if (g_run_calc) {
+        ++title_quit::tick;
+        g_orig_controller_calc(c);
+    }
 }
 
 uint64_t g_prof_wait_ns = 0;
@@ -1871,6 +1908,18 @@ void install_high_fps_hooks() {
     }
     const bool ok1 = install_hook(lm, g_off->proc_frame, &hook_proc_frame, g_orig_proc_frame);
     const bool ok2 = install_hook(lm, g_off->controller_mgr_calc, &hook_controller_calc, g_orig_controller_calc);
+    // ldr x0,[x1]; b TopMenu::exeSelect in both supported executables.
+    const uint64_t select_off = g_off == &kOffsets122 ? 0x19f600 : 0x19d4d0;
+    uint64_t signature = 0;
+    if (select_off + sizeof signature <= main_info->text_size)
+        std::memcpy(&signature, reinterpret_cast<const void*>(main_info->base + select_off), sizeof signature);
+    title_quit::enabled = ok2 && signature == 0x17fffee7f9400020ull &&
+                          install_hook(lm, select_off, hook_top_menu_select, orig_top_menu_select);
+    const uint64_t setter = g_off == &kOffsets122 ? 0x96ee00 : 0x967f10;
+    if (title_quit::enabled && setter + 8 <= main_info->text_size &&
+        ld<uint64_t>(main_info->base + setter) == 0xa90157f6f81c0ff7ull)
+        set_title_text = lm->table[setter / 4];
+    log("title: quit hook=%d dynamic=%d", int(title_quit::enabled.load()), set_title_text != nullptr);
     const bool ok3 = install_hook(lm, g_off->game_system_movement, &hook_game_system_movement, g_orig_game_system_movement);
     int model_ok = 0;
     for (size_t i = 0; i < std::size(g_off->model_drawer_draws); ++i) {

@@ -64,6 +64,7 @@ struct Settings {
     std::array<int, 4> pad_left_deadzones{16, 16, 16, 16};   // per-pad left stick deadzone, percent (0..34)
     std::array<int, 4> pad_right_deadzones{16, 16, 16, 16};  // per-pad right stick deadzone, percent (0..34)
     bool mouse_camera = false;     // use mouse movement to control the camera (right stick)
+    int title_quit_button = CtlMinus;
     bool stick_touch_pointer = false;  // hold R + move Right Stick to move touch pointer, R3 to touch
     int stick_touch_sensitivity = 100; // right stick touch pointer speed multiplier, percent (25..300)
     int mouse_sensitivity = 100;   // mouse camera sensitivity, percent (10..300)

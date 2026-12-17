@@ -88,6 +88,7 @@ struct PcMenuState {
     std::array<int, 4> pad_left_deadzones{16, 16, 16, 16};   // per-pad left stick deadzone, percent (0..34)
     std::array<int, 4> pad_right_deadzones{16, 16, 16, 16};  // per-pad right stick deadzone, percent (0..34)
     bool mouse_camera = false;
+    int title_quit_button = PcMinus;
     bool stick_touch_pointer = false;
     int stick_touch_sensitivity = 100;
     int mouse_sensitivity = 100;

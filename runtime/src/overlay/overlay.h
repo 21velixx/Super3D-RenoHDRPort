@@ -46,6 +46,7 @@ bool wiiu_physics();
 void set_wiiu_physics(bool on);
 bool analog_360();
 void set_analog_360(bool on);
+int title_quit_button();
 bool stick_touch_pointer();
 int stick_touch_sensitivity();
 bool cheat_inf_time();

@@ -19,6 +19,7 @@
 #include "overlay/overlay.h"
 #include "platform.h"
 #include "play.h"
+#include "title_quit_input.h"
 
 namespace nx {
 
@@ -147,7 +148,9 @@ PadState read(unsigned player = 0) {
     else read_pad_player(player, p);
 #endif  // NX_INPUT_FRAMES / NX_INPUT_REPLAY / NX_INPUT_RECORD (play.cpp)
     // While the in-game menu is open, only the menu receives pad input; the game sees neutral state.
-    if (overlay::is_open() || overlay::wants_keyboard()) p = {};
+    const bool blocked = overlay::is_open() || overlay::wants_keyboard();
+    if (blocked) p = {};
+    if (player == 0) title_quit::filter(p.buttons, blocked);
     if (player == 0) update_stick_touch_pointer(p);
     // Stick directions as buttons, like the hid sysmodule reports them.
     constexpr int32_t t = kStickMax / 2;

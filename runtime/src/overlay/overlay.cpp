@@ -48,6 +48,7 @@ std::atomic<ScreenFn> g_screen{nullptr};  // a full-window screen under the menu
 // Input goes to the overlay: the menu is open, or a screen is shown.
 bool taking_input() { return g_open || g_screen.load(); }
 std::atomic<bool> g_metrics{false};
+std::atomic<int> g_title_quit_button{CtlMinus};
 std::atomic<int> g_input_frames{0};  // frames to run after input while closed (hover/close animations)
 std::atomic<bool> g_fading{false};   // the menu is still fading out
 
@@ -391,6 +392,7 @@ void init(const Host& host, const Settings& s) {
     g_host = host;
     g_pending = s, g_has_pending = true;
     g_metrics = s.metrics_enabled;
+    g_title_quit_button = s.title_quit_button;
     ui::set_theme(s.theme);
     discord::set_enabled(s.discord_rpc);
 }
@@ -399,12 +401,14 @@ void sync(const Settings& s) {
     std::lock_guard lk(g_lock);
     g_pending = s, g_has_pending = true;
     g_metrics = s.metrics_enabled;
+    g_title_quit_button = s.title_quit_button;
     ui::set_theme(s.theme);
     discord::set_enabled(s.discord_rpc);
 }
 
 void settings_changed(bool persist) {
     g_metrics = g_settings.metrics_enabled;
+    g_title_quit_button = g_settings.title_quit_button;
     discord::set_enabled(g_settings.discord_rpc);
     Host h;
     {
@@ -448,6 +452,7 @@ void set_analog_360(bool on) {
     settings_changed(true);
 }
 
+int title_quit_button() { return std::clamp(g_title_quit_button.load(), 0, int(kControlCount) - 1); }
 bool stick_touch_pointer() { return g_settings.stick_touch_pointer; }
 int stick_touch_sensitivity() { return std::clamp(g_settings.stick_touch_sensitivity, 25, 300); }
 

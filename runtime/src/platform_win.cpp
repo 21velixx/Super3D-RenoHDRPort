@@ -48,6 +48,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "kernel.h"
 #include "nvn/nvn_vk.h"
 #include "overlay/overlay.h"
+#include "discord_rpc.h"
 #include "pc_menu_win.h"
 #include "svc_am.h"
 #include "dualsense_haptics.h"
@@ -97,6 +98,7 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 
 void exit_thread() { ExitThread(0); }
 void exit_process(int code) {
+    discord::shutdown();
     nx::nvn::flush_pipeline_cache();
     nx::flush_log();
     std::fflush(nullptr);  // ExitProcess bypasses CRT teardown: flush logs and the final partial frame trace.
@@ -443,6 +445,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.language = s.language, o.theme = s.theme, o.game_language = s.game_language, o.memory_limit_gb = s.memory_limit_gb;
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
+    o.title_quit_button = s.title_quit_button;
     o.mouse_camera = s.mouse_camera, o.stick_touch_pointer = s.stick_touch_pointer,
         o.stick_touch_sensitivity = s.stick_touch_sensitivity, o.mouse_sensitivity = s.mouse_sensitivity,
         o.mouse_left_action = s.mouse_left_action, o.mouse_right_action = s.mouse_right_action,
@@ -482,6 +485,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.language = o.language, s.theme = o.theme, s.game_language = o.game_language, s.memory_limit_gb = o.memory_limit_gb;
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
+    s.title_quit_button = o.title_quit_button;
     s.mouse_camera = o.mouse_camera, s.stick_touch_pointer = o.stick_touch_pointer,
         s.stick_touch_sensitivity = o.stick_touch_sensitivity, s.mouse_sensitivity = o.mouse_sensitivity,
         s.mouse_left_action = o.mouse_left_action, s.mouse_right_action = o.mouse_right_action,
@@ -632,6 +636,7 @@ static void save_pc_settings() {
          << "\ncamera_sensitivity=" << g_pc_settings.camera_sensitivity
          << "\nfov_scale=" << g_pc_settings.fov_scale
          << "\nmouse_camera=" << g_pc_settings.mouse_camera
+         << "\ntitle_quit_button=" << g_pc_settings.title_quit_button
          << "\nstick_touch_pointer=" << g_pc_settings.stick_touch_pointer
          << "\nstick_touch_sensitivity=" << g_pc_settings.stick_touch_sensitivity
          << "\nmouse_sensitivity=" << g_pc_settings.mouse_sensitivity
@@ -744,6 +749,8 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             state.fov_scale = std::clamp(value, 80, 150);
         else if (std::sscanf(line.c_str(), "mouse_camera=%d", &value) == 1)
             state.mouse_camera = value != 0;
+        else if (std::sscanf(line.c_str(), "title_quit_button=%d", &value) == 1)
+            state.title_quit_button = std::clamp(value, 0, int(kPcControlCount) - 1);
         else if (std::sscanf(line.c_str(), "stick_touch_pointer=%d", &value) == 1)
             state.stick_touch_pointer = value != 0;
         else if (std::sscanf(line.c_str(), "stick_touch_sensitivity=%d", &value) == 1)
@@ -1709,10 +1716,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         case WM_CLOSE:
             log("window closed");
-            nx::nvn::flush_pipeline_cache();
-            nx::flush_log();
-            std::fflush(nullptr);
-            ExitProcess(0);
+            exit_process(0);
         case WM_KEYDOWN:
             if (!overlay::capturing_key()) {
                 if (w == WPARAM(g_hotkey_bindings[0].load(std::memory_order_relaxed)) && !(l & (1ll << 30))) {

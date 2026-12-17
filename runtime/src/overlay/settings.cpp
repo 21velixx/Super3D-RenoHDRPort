@@ -92,6 +92,8 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "left_stick_deadzone=%d", &v) == 1) s.pad_left_deadzones.fill(std::clamp(v, 0, 34));
         else if (std::sscanf(l, "right_stick_deadzone=%d", &v) == 1) s.pad_right_deadzones.fill(std::clamp(v, 0, 34));
         else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
+        else if (std::sscanf(l, "title_quit_button=%d", &v) == 1)
+            s.title_quit_button = std::clamp(v, 0, int(kControlCount) - 1);
         else if (std::sscanf(l, "stick_touch_pointer=%d", &v) == 1) s.stick_touch_pointer = v != 0;
         else if (std::sscanf(l, "stick_touch_sensitivity=%d", &v) == 1)
             s.stick_touch_sensitivity = std::clamp(v, 25, 300);
@@ -174,6 +176,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nmemory_limit_gb=" << s.memory_limit_gb << "\nlow_vram_profile=" << s.low_vram_profile
       << "\ndiscord_rpc=" << s.discord_rpc
       << "\nkeyboard_separate=" << s.keyboard_separate
+      << "\ntitle_quit_button=" << s.title_quit_button
       << "\nmouse_camera=" << s.mouse_camera << "\nstick_touch_pointer=" << s.stick_touch_pointer
       << "\nstick_touch_sensitivity=" << s.stick_touch_sensitivity
       << "\nmouse_sensitivity=" << s.mouse_sensitivity
