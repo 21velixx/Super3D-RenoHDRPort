@@ -52,8 +52,31 @@ RecordingHint& recording_hint(uint64_t guest) {
     return hint;
 }
 
+// Most appends have one writer. Avoid entering the OS mutex on that path,
+// but park competing writers during allocations and long list finalizations.
+#if defined(__cpp_lib_atomic_wait)
+class RecordingMutex {
+    // 0 free, 1 owned, 2 owned with potential waiters.
+    std::atomic<unsigned> state{0};
+
+public:
+    void lock() {
+        unsigned expected = 0;
+        if (state.compare_exchange_strong(expected, 1, std::memory_order_acquire,
+                                          std::memory_order_relaxed)) return;
+        while (state.exchange(2, std::memory_order_acquire) != 0)
+            state.wait(2, std::memory_order_relaxed);
+    }
+    void unlock() {
+        if (state.exchange(0, std::memory_order_release) == 2) state.notify_one();
+    }
+};
+#else
+using RecordingMutex = std::mutex;
+#endif
+
 struct CommandBuffer : Object {
-    std::mutex lock;
+    RecordingMutex lock;
     std::shared_ptr<CmdList> recording = std::make_shared<CmdList>();
     // The memory the game hands over (AddCommandMemory / AddControlMemory) and what recording "uses" of it. Engines
     // look at the used amounts right after EndRecording (a list that used nothing is dropped, never submitted) and
