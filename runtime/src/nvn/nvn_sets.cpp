@@ -351,6 +351,11 @@ struct Descriptors {
 };
 Descriptors g_sets;
 
+// The upload is independent of the program when robust access fixes padding by range.
+// Dynamic offsets and descriptor keys are still emitted for the current layout.
+VkDescriptorBufferInfo uniform_cache[36];
+bool sparse_uniforms = false;
+
 // The set cache (docs/nvn/android-perf/PLAN.md R3): a set with the same layout and the same writes as one made earlier
 // in this submit is that set. Every draw allocated and wrote up to four sets (~1,500 allocations and ~5,000 writes per
 // course frame), most of it driver time on Adreno; texture sets repeat across the draws of a material, and buffer sets
@@ -613,14 +618,6 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                 }
                 case NvnSource::UniformBlock:
                 case NvnSource::UniformAsStorage: {
-                    const Range& r = b.nvn.index >= 0 && b.nvn.index < 18 ? g_state.uniforms[st][b.nvn.index] : Range{};
-                    const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
-                    // Reads past the bound size return 0 on Maxwell and garbage on Metal (a UI shader read c3[10]
-                    // of a 0x90-byte block and wrote Inf): the bound data goes in a zero-padded 4 KB at least.
-                    // Banks the shader indexes with a computed value (clamped to 64 KB, nvn_spirv_patch.cpp): all
-                    // 64 KB, so every read past the data returns 0 as on Maxwell.
-                    bool indexed = b.set == 0 && b.binding < 64 && (dynamic_uniform_bindings(s) >> b.binding & 1);
-                    const uint64_t size = p ? std::min<uint64_t>(r.size, 0x10000) : 0;
                     // The F1 aspect setting can change this flag while running. Read it once per frame, not once
                     // per uniform binding, while retaining live switching between aspect ratios.
                     static uint64_t flag_frame = UINT64_MAX;
@@ -631,6 +628,22 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                         map_test = value && std::strcmp(value, "1") == 0;
                         flag_frame = frame;
                     }
+                    const bool eligible = sparse_uniforms && st < 2 && b.nvn.index >= 0 && b.nvn.index < 18 &&
+                                          b.nvn.source == NvnSource::UniformBlock && !map_test;
+                    const int slot = eligible ? st * 18 + b.nvn.index : 0;
+                    const uint64_t bit = eligible ? uint64_t(1) << slot : 0;
+                    if (bit & ~g_state.dirty_uniforms) {
+                        info = uniform_cache[slot];
+                        break;
+                    }
+                    const Range& r = b.nvn.index >= 0 && b.nvn.index < 18 ? g_state.uniforms[st][b.nvn.index] : Range{};
+                    const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
+                    // Reads past the bound size return 0 on Maxwell and garbage on Metal (a UI shader read c3[10]
+                    // of a 0x90-byte block and wrote Inf): the bound data goes in a zero-padded 4 KB at least.
+                    // Banks the shader indexes with a computed value (clamped to 64 KB, nvn_spirv_patch.cpp): all
+                    // 64 KB, so every read past the data returns 0 as on Maxwell.
+                    bool indexed = b.set == 0 && b.binding < 64 && (dynamic_uniform_bindings(s) >> b.binding & 1);
+                    const uint64_t size = p ? std::min<uint64_t>(r.size, 0x10000) : 0;
                     const uint64_t ubo_align = vk_robust_ubo_align();
                     const uint64_t pad = vk_robust_buffer_access2()
                                              ? std::max<uint64_t>((size + ubo_align - 1) & ~(ubo_align - 1), ubo_align)
@@ -645,6 +658,12 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                         static bool logged = false;
                         if (!logged) { logged = true; log("ultrawide map composite test: adjusted horizontal sampling reciprocal to %g", double(reciprocal)); }
                     } else info = buffer_of(cb, p, size, pad);
+                    // written_read can perform barriers and compose partially written ranges.
+                    // Never skip it for those bindings, even when the addresses are unchanged.
+                    if (eligible && p && size && !written_overlaps(p, size)) {
+                        uniform_cache[slot] = info;
+                        g_state.dirty_uniforms &= ~bit;
+                    }
                     break;
                 }
                 case NvnSource::StorageBuffer: {
@@ -862,6 +881,9 @@ Upload zero_stream() {
 }
 
 void sets_begin_submit() {
+    g_state.dirty_uniforms = ~uint64_t(0);
+    static const bool dedup_enabled = !std::getenv("NX_NO_DEDUP");
+    sparse_uniforms = dedup_enabled && vk_robust_buffer_access2();
     handles_reset();
     g_bound_desc = BoundDesc{};
     reset_set_tracking();

@@ -16,6 +16,14 @@ struct Range {
 };
 
 struct State {
+    // A bit is clear only for a reusable graphics uniform upload in this submit.
+    uint64_t dirty_uniforms = ~uint64_t(0);
+    void bind_uniform(int stage, int slot, Range next) {
+        Range& old = uniforms[stage][slot];
+        if (stage < 2 && (old.address != next.address || old.size != next.size))
+            dirty_uniforms |= uint64_t(1) << (stage * 18 + slot);
+        old = next;
+    }
     uint64_t program = 0;
     Range uniforms[kStages][18], storage[kStages][16], vertex_buffers[16];
     uint64_t textures[kStages][32] = {};  // NVN texture handles by sampler binding

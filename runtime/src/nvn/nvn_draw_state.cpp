@@ -34,7 +34,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
             break;
         case Cmd::BindProgram: s.program = c.a[0]; break;
         case Cmd::BindUniformBuffer:
-            if (c.i[0] >= 0 && c.i[0] < kStages && c.i[1] >= 0 && c.i[1] < 18) s.uniforms[c.i[0]][c.i[1]] = {c.a[0], c.a[1]};
+            if (c.i[0] >= 0 && c.i[0] < kStages && c.i[1] >= 0 && c.i[1] < 18) s.bind_uniform(c.i[0], c.i[1], {c.a[0], c.a[1]});
             break;
         case Cmd::BindStorageBuffer:
             if (c.i[0] >= 0 && c.i[0] < kStages && c.i[1] >= 0 && c.i[1] < 16) s.storage[c.i[0]][c.i[1]] = {c.a[0], c.a[1]};
@@ -54,7 +54,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
                 int slot = c.i[1] + int(k);
                 if (c.mask == 0 && slot >= 0 && slot < 32) s.textures[st][slot] = value(0);
                 if (c.mask == 1 && slot >= 0 && slot < 16) s.images[st][slot] = value(0);
-                if (c.mask == 2 && slot >= 0 && slot < 18) s.uniforms[st][slot] = {value(0), value(1)};
+                if (c.mask == 2 && slot >= 0 && slot < 18) s.bind_uniform(st, slot, {value(0), value(1)});
                 if (c.mask == 3 && slot >= 0 && slot < 16) s.storage[st][slot] = {value(0), value(1)};
             }
             break;

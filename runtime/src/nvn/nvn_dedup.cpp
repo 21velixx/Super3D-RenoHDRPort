@@ -348,11 +348,13 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
 }
 
 void dedup_reset() {
+    g_state.dirty_uniforms = ~uint64_t(0);
     ++g_generation;
     g_table_used = 0;
 }
 
 void dedup_invalidate(const uint8_t* p, uint64_t size) {
+    g_state.dirty_uniforms = ~uint64_t(0);
     if (!p || !size) return;
     static_buf_invalidate(reinterpret_cast<uint64_t>(p), size);
     const uintptr_t p0 = uintptr_t(p) >> 16;
