@@ -39,11 +39,26 @@ int main() {
             if (test == 4) ms = 16.67;
             if (test == 5 && p.phase == 2) ms = 8;
             decisions += p.update(uint64_t(i) * 6000000, ms, 1, test == 6 && p.active() ? 600 : 400,
-                                  test == 4 ? 60 : 240, test != 7 || !p.active());
+                                  test == 4 ? 60 : 240, test != 7 || !p.active(), true);
         }
         assert(p.preferred == (test == 0));
         assert(decisions == (test < 4 ? 1 : 0));
         assert(!p.phase);
+    }
+    for (int test = 0; test < 7; ++test) {
+        EarlySubmitPolicy p;
+        p.preferred = test != 6;
+        int decisions = 0;
+        for (int i = 0; i < 500; ++i) {
+            const bool candidate = test == 1 ? i % 10 == 0 : (test == 2 && p.phase == 1) || i % 2 == 0;
+            double ms = p.active() ? 10 : 9.85;
+            if (test == 3 && p.phase == 2) ms = 9.8;
+            if (test == 4 && !p.active() && i % 30 == 0) ms = 11;
+            if (test == 6) ms = p.active() ? 9 : 10;
+            decisions += p.update(uint64_t(i) * 10000000, ms, test == 5 ? 1 : 0.005, 500, 144, true, candidate);
+        }
+        assert(decisions == (test == 1 || test == 2 ? 0 : 1));
+        assert(p.preferred == (test != 0));
     }
     puts("settings and policy tests passed");
 }

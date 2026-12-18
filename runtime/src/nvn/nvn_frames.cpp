@@ -483,9 +483,9 @@ void early_present(bool valid) {
     if (mode != 0) return;
     const uint64_t now = plat::monotonic_ns(), draws = replay::g_stats.done, fence = frame_times().fence_ns;
     const double ms = g_last_ns ? double(now - g_last_ns) / 1e6 : 0;
-    const bool comparable = valid && candidate && draws >= g_last_draws && fence >= g_last_fence;
+    const bool comparable = valid && draws >= g_last_draws && fence >= g_last_fence;
     const bool decided = g_policy.update(now, ms, double(fence - g_last_fence) / 1e6, draws - g_last_draws,
-                                         frame_cap(), comparable);
+                                         frame_cap(), comparable, candidate);
     g_last_ns = now;
     g_last_draws = draws;
     g_last_fence = fence;
