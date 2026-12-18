@@ -250,7 +250,10 @@ std::vector<std::pair<uint64_t, std::unique_ptr<Object>>>& deferred_objects() { 
     return v;
 }
 
+void invalidate_buffer_cache(Object* obj);  // nvn_objects.cpp
+
 void defer_object(std::unique_ptr<Object> o) {
+    invalidate_buffer_cache(o.get());
     deferred_objects().push_back({current_epoch(), std::move(o)});
     g_deferred_count.fetch_add(1, std::memory_order_release);
 }

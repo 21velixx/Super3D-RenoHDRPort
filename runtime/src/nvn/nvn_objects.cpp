@@ -274,37 +274,57 @@ void BufferInitialize(CPU& c) {  // NVNboolean (NVNbuffer*, const NVNbufferBuild
 
 void BufferFinalize(CPU& c) { destroy(c.x[0]); }
 
+// Buffer getters cycle through thousands of addresses in Bowser's Fury. Keep only
+// successful direct lookups, invalidated on any Buffer retirement (including
+// replacement at the same address). Replay must still resolve its own epoch.
+std::atomic<uint64_t> buffer_epoch{1};
+
+Buffer* lookup_buffer(uint64_t guest) {
+    if (t_replay_mark || t_replay_serial) return get<Buffer>(guest);
+    struct Slot {
+        uint64_t key, epoch;
+        Buffer* value;
+    };
+    thread_local Slot slots[4096]{};
+    auto& slot = slots[(guest * 0x9E3779B97F4A7C15ull) >> 52];
+    const auto epoch = buffer_epoch.load(std::memory_order_acquire);
+    if (slot.key == guest && slot.epoch == epoch) return slot.value;
+    Buffer* b = get<Buffer>(guest);
+    if (b) slot = {guest, epoch, b};
+    return b;
+}
+
 void BufferMap(CPU& c) {
-    auto* b = get<Buffer>(c.x[0]);
+    auto* b = lookup_buffer(c.x[0]);
     static int miss = 0;
     if (!b && c.x[0] && ++miss <= 5) log("nvn: BufferMap unknown %llx (lr %s)", (unsigned long long)c.x[0], describe(c.x[30]).c_str());
     c.x[0] = b ? b->memory : 0;
 }
 
 void BufferGetAddress(CPU& c) {
-    auto* b = get<Buffer>(c.x[0]);
+    auto* b = lookup_buffer(c.x[0]);
     static int miss = 0;
     if (!b && c.x[0] && ++miss <= 5) log("nvn: BufferGetAddress unknown %llx (lr %s)", (unsigned long long)c.x[0], describe(c.x[30]).c_str());
     c.x[0] = b ? b->gpu : 0;
 }
 
 void BufferGetSize(CPU& c) {
-    auto* b = get<Buffer>(c.x[0]);
+    auto* b = lookup_buffer(c.x[0]);
     c.x[0] = b ? b->size : 0;
 }
 
 void BufferGetMemoryPool(CPU& c) {
-    auto* b = get<Buffer>(c.x[0]);
+    auto* b = lookup_buffer(c.x[0]);
     c.x[0] = b ? b->pool : 0;
 }
 
 void BufferGetMemoryOffset(CPU& c) {
-    auto* b = get<Buffer>(c.x[0]);
+    auto* b = lookup_buffer(c.x[0]);
     c.x[0] = b ? b->offset : 0;
 }
 
 void BufferFlushMappedRange(CPU& c) {  // (NVNbuffer*, ptrdiff_t offset, size_t size)
-    if (auto* b = get<Buffer>(c.x[0]); b && b->memory && c.x[2])
+    if (auto* b = lookup_buffer(c.x[0]); b && b->memory && c.x[2])
         static_buf_invalidate(b->memory + c.x[1], c.x[2]);
 }
 void BufferInvalidateMappedRange(CPU&) {
@@ -933,5 +953,10 @@ NX_HLE("nvnTexturePoolGetSize", DescriptorPoolGetSize);
 NX_HLE("nvnDeviceGetTextureHandle", DeviceGetTextureHandle);
 NX_HLE("nvnDeviceGetTexelFetchHandle", DeviceGetTexelFetchHandle);
 NX_HLE("nvnDeviceGetImageHandle", DeviceGetImageHandle);
+
+// Called with objects_lock held exclusively, before deferred destruction.
+void invalidate_buffer_cache(Object* obj) {
+    if (dynamic_cast<Buffer*>(obj)) buffer_epoch.fetch_add(1, std::memory_order_release);
+}
 
 }  // namespace nx::nvn
