@@ -25,6 +25,33 @@ std::shared_ptr<CmdList> peek_list(uint64_t handle);
 
 namespace {
 
+// The game reinitializes command buffers between frames. Remember only size
+// hints on the recording thread, never a list or guest pointer to dereference.
+struct RecordingHint {
+    uint64_t key = 0;
+    size_t commands = 256, blobs = 64, bytes = 2048;
+
+    static size_t adapt(size_t previous, size_t used, size_t floor, size_t limit) {
+        if (used <= floor) return floor;
+        if (used >= limit) return limit;
+        // Leave headroom for small camera changes and decay after a peak.
+        return std::min(limit, std::max(used + used / 8, previous - previous / 16));
+    }
+
+    void update(size_t n, size_t count, size_t size) {
+        commands = adapt(commands, n, 256, 16384);
+        blobs = adapt(blobs, count, 64, 4096);
+        bytes = adapt(bytes, size, 2048, 262144);
+    }
+};
+
+RecordingHint& recording_hint(uint64_t guest) {
+    thread_local RecordingHint hints[64]{};
+    auto& hint = hints[(guest * 0x9E3779B97F4A7C15ull) >> 58];
+    if (hint.key != guest) hint = RecordingHint{guest};
+    return hint;
+}
+
 struct CommandBuffer : Object {
     std::mutex lock;
     std::shared_ptr<CmdList> recording = std::make_shared<CmdList>();
@@ -37,9 +64,6 @@ struct CommandBuffer : Object {
     uint64_t command_base = 0, control_base = 0;  // usage before this recording
     uint64_t command_memory = 0;                  // the memory added last: its GPU address (see AddCommandMemory)
     uint64_t command_pool = 0;                    // its NVNmemoryPool*
-    size_t last_cmd_cap = 256;                    // pre-reserve capacity across recordings
-    size_t last_blob_cap = 64;
-    size_t last_blob_bytes = 2048;
 };
 
 constexpr uint64_t kCommandBytes = 16, kControlBytes = 4;  // per recorded command
@@ -150,9 +174,10 @@ void CommandBufferBeginRecording(CPU& c) {
     if (auto* cb = get<CommandBuffer>(c.x[0])) {
         std::lock_guard lk(cb->lock);
         cb->recording = std::make_shared<CmdList>();
-        cb->recording->cmds.reserve(cb->last_cmd_cap);
-        cb->recording->blobs.reserve(cb->last_blob_cap);
-        cb->recording->blob_arena.reserve(cb->last_blob_bytes);
+        const auto& hint = recording_hint(c.x[0]);
+        cb->recording->cmds.reserve(hint.commands);
+        cb->recording->blobs.reserve(hint.blobs);
+        cb->recording->blob_arena.reserve(hint.bytes);
     }
 }
 
@@ -209,12 +234,9 @@ void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
         const size_t cmds_n = cb->recording->cmds.size();
         const size_t blobs_n = cb->recording->blobs.size();
         const size_t arena_n = cb->recording->blob_arena.size();
-        if (cmds_n > cb->last_cmd_cap) cb->last_cmd_cap = std::min<size_t>(cmds_n, 16384);
-        if (blobs_n > cb->last_blob_cap) cb->last_blob_cap = std::min<size_t>(blobs_n, 4096);
-        if (arena_n > cb->last_blob_bytes) cb->last_blob_bytes = std::min<size_t>(arena_n, 262144);
-        list->cmds.reserve(cb->last_cmd_cap);
-        list->blobs.reserve(cb->last_blob_cap);
-        list->blob_arena.reserve(cb->last_blob_bytes);
+        // BeginRecording replaces the empty list left by the swap below.
+        // Reserve there so finalized buffers don't retain a second large allocation.
+        recording_hint(cb_guest).update(cmds_n, blobs_n, arena_n);
         size_t n = cmds_n + 1;  // + the end of the list, so even an empty one used something
         start = cb->command_memory + cb->command_base;
         pool = cb->command_pool;
