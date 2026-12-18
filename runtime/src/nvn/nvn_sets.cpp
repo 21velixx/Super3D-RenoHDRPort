@@ -46,21 +46,38 @@ namespace {
 
 int api_stage(ShaderStage s) { return s == ShaderStage::Fragment ? 1 : s == ShaderStage::Compute ? 5 : 0; }
 
+// The caller already owns objects_lock in shared mode. Use the same
+// per-replay cache as get<T>, including its rule against caching nulls.
+template <typename T>
+T* resolve_locked(uint64_t guest, const std::shared_lock<ObjectsLock>&) {
+    auto& slot = replay_object_slot<T>(guest);
+    if (slot.serial == t_replay_serial && slot.guest == guest) return slot.object;
+    auto* p = dynamic_cast<T*>(find_object(guest, t_replay_mark));
+    if (p) slot = {guest, t_replay_serial, p};
+    return p;
+}
+
 // The texture and sampler a handle names in the bound pools, looked up (texture_for without its cache).
 // `has_sampler`: the sampler pool had the slot (`sampler` is left alone otherwise).
 void lookup_handle(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewInfo* view,
-                   bool* has_sampler = nullptr) {
+                   bool* has_sampler = nullptr, Texture** object = nullptr) {
     uint32_t sid = 0;
     uint32_t tid = handle_texture(handle, &sid);
     texture = 0;
     if (view) *view = {};
     // The pools' maps are read under the objects lock, and at the replay's mark (nvn_incarnation.cpp): the game's
     // recording thread registers the next frame's slots meanwhile (98% of the registrations, DEBUG.md #56).
-    auto* tp = get<DescriptorPool>(g_state.texture_pool);
-    auto* sp = get<DescriptorPool>(g_state.sampler_pool);
+    const bool batch = object && t_replay_serial && t_replay_mark && resolve_cache_on();
+    auto* tp = batch ? nullptr : get<DescriptorPool>(g_state.texture_pool);
+    auto* sp = batch ? nullptr : get<DescriptorPool>(g_state.sampler_pool);
+    Texture *now = nullptr, *then = nullptr;
     PoolEntry e;
     {
         std::shared_lock lk(objects_lock());
+        if (batch) {
+            tp = resolve_locked<DescriptorPool>(g_state.texture_pool, lk);
+            sp = resolve_locked<DescriptorPool>(g_state.sampler_pool, lk);
+        }
         // A slot empty at the mark was registered after the lists were recorded but before the submit: the current
         // entry (NVN reads descriptors when the GPU runs; DEBUG.md #64). NX_MARK_EMPTY_OLD=1: the empty entry.
         if (tp && (!pool_entry_at(g_state.texture_pool, tid, t_replay_mark, e) || (!e.has && !mark_empty_old()))) {
@@ -81,6 +98,10 @@ void lookup_handle(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, Vie
                 if (has_sampler) *has_sampler = true;
             }
         }
+        if (batch && tp && e.texture) {
+            now = resolve_locked<Texture>(e.texture, lk);
+            if (e.snapshot) then = resolve_locked<Texture>(e.snapshot, lk);
+        }
     }
     if (tp) {
         texture = e.texture;
@@ -99,8 +120,10 @@ void lookup_handle(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, Vie
             return !(e && e[0] == '0');
         }();
         if (texture && e.snapshot) {
-            Texture* now = get<Texture>(texture);
-            Texture* then = get<Texture>(e.snapshot);
+            if (!batch) {
+                now = get<Texture>(texture);
+                then = get<Texture>(e.snapshot);
+            }
             bool moved = now && then && !kind_only &&
                          (now->memory != then->memory || now->width != then->width || now->height != then->height ||
                           now->depth != then->depth || now->levels != then->levels);
@@ -108,6 +131,10 @@ void lookup_handle(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, Vie
             if (then && (!now || moved || now->target != then->target || now->format != then->format)) texture = e.snapshot;
         }
         if (view && e.has_view) *view = e.view;
+    }
+    if (object) {
+        *object = batch ? (texture && texture == e.snapshot ? then : now)
+                        : (texture ? get<Texture>(texture) : nullptr);
     }
 }
 
@@ -185,8 +212,7 @@ HandleSlot* handle_slot(uint64_t handle) {
         }
         s = HandleSlot{};
         s.generation = g_handle_generation, s.handle = handle, s.texture_pool = tp, s.sampler_pool = sp;
-        lookup_handle(handle, s.texture, s.sampler, &s.view, &s.has_sampler);
-        s.object = s.texture ? get<Texture>(s.texture) : nullptr;
+        lookup_handle(handle, s.texture, s.sampler, &s.view, &s.has_sampler, &s.object);
         g_handle_used++, g_handle_misses++;
         return &s;
     }

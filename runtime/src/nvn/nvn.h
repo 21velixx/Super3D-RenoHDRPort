@@ -86,6 +86,18 @@ struct ReplayScope {
     ~ReplayScope();
 };
 
+template <typename T>
+struct ReplayObjectSlot {
+    uint64_t guest = 0, serial = 0;
+    T* object = nullptr;
+};
+
+template <typename T>
+inline ReplayObjectSlot<T>& replay_object_slot(uint64_t guest) {
+    thread_local ReplayObjectSlot<T> table[1024];
+    return table[((guest >> 4) ^ (guest >> 14)) & 1023];
+}
+
 // A per-thread cache of the last lookups of each type, valid until anything takes the lock alone: a recorded command
 // looks up its command buffer, a replayed draw the same texture 5-10 times, and libc++'s shared lock is a mutex and a
 // condition variable that the game threads and the replay contend on (~20% of the main thread's own CPU in the
@@ -99,12 +111,7 @@ T* get(uint64_t guest) {
     // emptied the cache below during a replay (get<Texture> was 8.5% of the replay thread). Not for nulls: an object
     // created after the mark resolves to the current one (DEBUG.md #64). NX_RESOLVE_CACHE=0: off.
     if (uint64_t serial = t_replay_serial; serial && t_replay_mark && resolve_cache_on()) {
-        struct Slot {
-            uint64_t guest = 0, serial = 0;
-            T* object = nullptr;
-        };
-        thread_local Slot table[1024];
-        Slot& s = table[((guest >> 4) ^ (guest >> 14)) & 1023];
+        auto& s = replay_object_slot<T>(guest);
         if (s.serial == serial && s.guest == guest) return s.object;
         T* p;
         {
