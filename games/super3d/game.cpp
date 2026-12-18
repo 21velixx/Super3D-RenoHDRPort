@@ -38,7 +38,7 @@ namespace nx {
 
 namespace nvn {
 int frame_cap();
-void wait_submits_so_far(int site);
+void wait_replay_inputs();
 void wait_submits_before_last(int site);
 }
 
@@ -1362,7 +1362,7 @@ void hook_game_system_movement(CPU& c) {
     // Ensure the async NVN replay thread has finished reading the previous frame's guest UBOs
     // before restoring/mutating camera and skeleton matrices (gpu_present + pace_present still overlap).
     // Catch-up ticks can reuse a previous frame's animation buffers before
-    // replay has copied them. Wait for the replay only, keeping GPU work in flight.
+    // replay has copied them. Keep the final Vulkan submission off this path when safe.
     const bool catch_up = g_ticks_this_frame > 1;
     if (high_fps_interp_enabled() || catch_up) {
         static const bool prof_guest = std::getenv("NX_PROFILE_GUEST") != nullptr;
@@ -1371,7 +1371,7 @@ void hook_game_system_movement(CPU& c) {
         if (before_last && !catch_up)
             nvn::wait_submits_before_last(0);
         else
-            nvn::wait_submits_so_far(0);
+            nvn::wait_replay_inputs();
         if (prof_guest) g_prof_wait_ns += plat::monotonic_ns() - tw0;
     }
     // Always restore true camera and skeleton state before simulation or graphics replay.

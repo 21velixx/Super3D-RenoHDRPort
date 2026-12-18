@@ -45,6 +45,7 @@ namespace {
 std::mutex g_sub_lock;
 std::condition_variable g_sub_cv;
 uint64_t g_sub_called = 0, g_sub_done = 0;
+uint64_t g_inputs_done = 0;  // protected by g_sub_lock; only the serial replay worker advances early
 std::atomic<uint64_t> g_sub_blocked{0};
 
 bool sync_loose() {
@@ -69,16 +70,19 @@ struct WaitSite {
 WaitSite g_wait_sites[kWaitSites] = {{"sync wait"}, {"queue finish"}, {"pool invalidate"}, {"pool finalize"}};
 
 // Waits until the submits up to `seq` were replayed (2 s at most: a hung replay is logged, not waited forever).
-void wait_submits(uint64_t seq, int site) {
+void wait_submits(uint64_t seq, int site, bool inputs_only = false) {
     if (sync_loose() || !seq) return;
     WaitSite& w = g_wait_sites[site];
     w.calls++;
     std::unique_lock lk(g_sub_lock);
-    if (g_sub_done >= seq) return;
+    auto ready = [seq, inputs_only] {
+        return g_sub_done >= seq || (inputs_only && g_inputs_done >= seq);
+    };
+    if (ready()) return;
     uint64_t n = ++g_sub_blocked;
     if (n == 1 || n % 1000 == 0) log("nvn: %llu CPU waits blocked on a submit still being replayed", (unsigned long long)n);
     uint64_t t0 = plat::monotonic_ns();
-    if (!g_sub_cv.wait_for(lk, std::chrono::seconds(2), [seq] { return g_sub_done >= seq; }))
+    if (!g_sub_cv.wait_for(lk, std::chrono::seconds(2), ready))
         log("nvn: a CPU wait gave up after 2 s on submit %llu (%llu done)", (unsigned long long)seq,
             (unsigned long long)g_sub_done);
     uint64_t dt = plat::monotonic_ns() - t0;
@@ -101,6 +105,23 @@ uint64_t submits_called() {
     return g_sub_called;
 }
 }  // namespace
+
+// Only movement may reuse guest inputs before submit_done. NVN syncs, queue
+// completion and pool lifetime operations always wait for the full submit.
+void replay_inputs_consumed() {
+    static const bool serial_worker = [] {
+        const char* e = std::getenv("NX_REPLAY_THREAD");
+        return !e || e[0] != '0';
+    }();
+    if (!serial_worker) return;
+    {
+        std::lock_guard lk(g_sub_lock);
+        g_inputs_done = g_sub_done + 1;
+    }
+    g_sub_cv.notify_all();
+}
+
+void wait_replay_inputs() { wait_submits(submits_called(), kWaitSync, true); }
 
 // MemoryPoolInvalidateMappedRange / Finalize (nvn_objects.cpp): the CPU reads or frees what submits made so far use.
 void wait_submits_so_far(int site) { wait_submits(submits_called(), site); }

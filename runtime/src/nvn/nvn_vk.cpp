@@ -841,6 +841,8 @@ std::shared_ptr<const DeferredValues> g_deferred;  // the submit being replayed 
 }
 const DeferredValues* current_deferred() { return g_deferred.get(); }
 
+void replay_inputs_consumed();  // nvn_queue.cpp, animation buffer reuse only
+
 void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_ptr<const DeferredValues> deferred) {
     g_deferred = std::move(deferred);
     std::lock_guard lk(g_gpu);
@@ -913,10 +915,14 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     ft::add(ft::kReplayNs, replay_ns);
     ft::add(ft::kUploadBytes, upload_bytes);
     gpu_profile_mark(g_cb, "end");
-    if (async)  // the profile, zero-draw queries and snapshots read this submit's results right below: waited for
-        frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, draw_take_write_backs(),
-                     gpu_profile_on() || zero_draws_on() || debug_snapshots_pending(), submit_ll_id);
-    else
+    if (async) {
+        auto writes = draw_take_write_backs();
+        const bool wait_done = gpu_profile_on() || zero_draws_on() || debug_snapshots_pending();
+        // All guest inputs are now recorded into host-owned storage. Compute results
+        // and diagnostic readbacks still require the normal completion boundary.
+        if (pipelined() && writes.empty() && !wait_done) replay_inputs_consumed();
+        frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, std::move(writes), wait_done, submit_ll_id);
+    } else
         end_and_wait(VK_NULL_HANDLE, VK_NULL_HANDLE, submit_ll_id);
     if (submit_ll_id && p_vkSetLatencyMarkerNV) {
         VkSetLatencyMarkerInfoNV m{VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV};
