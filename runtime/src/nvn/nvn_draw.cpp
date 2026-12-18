@@ -162,7 +162,7 @@ bool narrow_pass_barrier() {
 
 // A vertex shader sampling a rendered image after a narrow pass-end barrier: the pass ends (it cannot take a barrier
 // inside) and the writes so far are made visible to the vertex stages.
-void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs);  // the open pass is a render pass object (nvn_renderpass.cpp), not dynamic rendering
+void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs, const TexBindings& bindings);  // the open pass is a render pass object (nvn_renderpass.cpp), not dynamic rendering
 Targets g_pass;           // what the open pass renders to
 GpuImage* g_pass_images[9];  // their images (8: depth), resolved once per pass for gather_textures
 uint32_t g_pass_written = 0;  // targets the open pass's draws wrote: bit c colour c, bit 8 depth
@@ -390,7 +390,7 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     VkPipeline pipeline = compute_pipeline(cs, layout);
     if (!pipeline) return;
     draw_end_rendering(cb, 2);
-    gather_textures(stages);
+    gather_textures(layout);
     build_sets(cb, stages, layout);
     p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     bind_sets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout);
@@ -405,11 +405,11 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     g_stats.dispatches++;
 }
 
-void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
+void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs, const TexBindings& bindings) {
     if (!g_vertex_pending || !vs) return;
     bool reads = false;
-    for (size_t k = 0; k < g_textures.bindings.size() && !reads; k++)
-        if (g_textures.bindings[k].first == vs && k < g_textures.resolved.size() && g_textures.resolved[k].texture) {
+    for (size_t k = 0; k < bindings.size() && !reads; k++)
+        if (bindings[k].first == vs && k < g_textures.resolved.size() && g_textures.resolved[k].texture) {
             GpuImage* img = g_textures.resolved[k].image ? g_textures.resolved[k].image
                                                          : image_of(g_textures.resolved[k].texture);
             if (img) reads = img->rendered && img->rendered_at > g_vertex_visible_at;
@@ -560,7 +560,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             }
     }
     // Textures first: an upload or a layout change cannot happen inside the render pass.
-    uint32_t gathered = gather_textures(*shaders);
+    uint32_t gathered = gather_textures(layout);
     // A pass that neither tests nor writes depth but keeps its depth image bound while sampling that same image (the
     // world map's depth-to-colour linearization, fs 0aa56d1b): on Metal the image is then attached and read in one
     // encoder, which is undefined, and the copy came out 0 everywhere; the composite then took the player for
@@ -586,7 +586,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                                                              : (tt.depth ? image_of(tt.depth) : nullptr);
     g_uw_wide = primary_target && primary_target->uw;
     const float target_scale = primary_target ? primary_target->render_scale : 1.0f;
-    vertex_read_barrier(cb, vs);  // G4
+    vertex_read_barrier(cb, vs, layout.sampled);  // G4
     bool need_break = gathered & kNeedBreak;
     if (gathered & kSampledPending) clears_flush(cb);  // cleared (and stored) before it is sampled
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
@@ -1279,7 +1279,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         for (const ResolvedTexture& r : g_textures.resolved) { log("map dump: sample=%llx", (unsigned long long)r.texture); debug_dump_add(r.texture); }
         g_dump_request = ++g_dump_draws;
     }
-    trace_draw(t, mode, indexed, c, vs, fs, g_textures.bindings, g_textures.handles);
+    trace_draw(t, mode, indexed, c, vs, fs, layout.sampled, g_textures.handles);
     return true;
 }
 

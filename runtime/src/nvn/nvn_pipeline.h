@@ -49,6 +49,17 @@ struct ByteKeyHash {
     size_t operator()(const ByteKey<N>& k) const { return size_t(hash_bytes(k.b, N)); }
 };
 
+using TexBindings = std::vector<std::pair<const ShaderInfo*, const DescriptorBinding*>>;
+inline int api_stage(ShaderStage s) { return s == ShaderStage::Fragment ? 1 : s == ShaderStage::Compute ? 5 : 0; }
+
+// Only immutable reflection data. Pool entries and uniform contents are read at draw time.
+struct TextureSource {
+    int stage;
+    int sampler = -1;
+    int uniform = -1;
+    uint32_t word = 0;
+};
+
 // The four descriptor sets of the translator's scheme (0 uniform buffers, 1 storage buffers, 2 textures, 3 images)
 // for a set of stages, and the pipeline layout over them.
 struct ProgramLayout {
@@ -57,6 +68,9 @@ struct ProgramLayout {
     // Set 0 bindings (< 64) that are UNIFORM_BUFFER_DYNAMIC: their ring offset goes with vkCmdBindDescriptorSets, so
     // the set depends only on which buffers and sizes it names (the set cache, nvn_sets.cpp). NX_DYNAMIC_UBO=0: none.
     uint64_t dynamic = 0;
+    TexBindings sampled;
+    std::vector<TextureSource> sources;
+    bool has_storage_images = false;
 };
 const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages);
 

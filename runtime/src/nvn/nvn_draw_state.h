@@ -65,7 +65,6 @@ void trace_nan_write_back(const uint8_t* from, const uint8_t* to, uint64_t size)
 // NX_TRACE_PASSES=<first draw> (nvn_draw_trace.cpp): 4000 pass events from that draw on (begin with its load ops,
 // end with its reason, clears deferred or done in the pass), each with its colour target 0 and depth.
 void trace_pass(const char* what, const Targets& t, uint32_t a, uint32_t b);
-using TexBindings = std::vector<std::pair<const ShaderInfo*, const DescriptorBinding*>>;
 // NX_TRACE_DRAWS & co (docs/nvn/DEBUG.md): logs a replayed draw with its state, when the switches select it.
 void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, const ShaderInfo* vs,
                 const ShaderInfo* fs, const TexBindings& tex_bindings, const std::vector<uint64_t>& handles);
@@ -130,13 +129,12 @@ struct ResolvedTexture {
     VkSampler vk_sampler = VK_NULL_HANDLE;  // sampler_for(sampler, shadow) when the handle cache has it
 };
 struct DrawTextures {
-    TexBindings bindings;  // the set 2 bindings of the program's stages
     std::vector<uint64_t> handles;
     std::vector<ResolvedTexture> resolved;
 };
 extern DrawTextures g_textures;  // filled by gather_textures, read by build_sets and the traces of the same draw
 enum : uint32_t { kNeedBreak = 1, kSampledPending = 2 };
-uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders);
+uint32_t gather_textures(const ProgramLayout& layout);
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout,
                 float target_scale = 1.0f);
 // vkUpdateDescriptorSets for what build_sets made, then the sets bound at `point`.

@@ -44,8 +44,6 @@ uint32_t handle_texture(uint64_t handle, uint32_t* sampler) {
 
 namespace {
 
-int api_stage(ShaderStage s) { return s == ShaderStage::Fragment ? 1 : s == ShaderStage::Compute ? 5 : 0; }
-
 // The caller already owns objects_lock in shared mode. Use the same
 // per-replay cache as get<T>, including its rule against caching nulls.
 template <typename T>
@@ -531,11 +529,11 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         if (float grade[8]; hdr_grading(grade))
             std::memcpy(out.tfe_offset, grade, 16), std::memcpy(out.tfe_vertex_count, grade + 4, 16);
         uint32_t fragment_count = 0;
-        for (const auto& [stage, binding] : g_textures.bindings)
+        for (const auto& [stage, binding] : layout.sampled)
             if (stage->stage == ShaderStage::Fragment) fragment_count = std::max(fragment_count, binding->binding % 128 + 1);
         out.frag_scale_count[0] = int32_t(fragment_count);
-        for (size_t k = 0; k < g_textures.bindings.size() && k < g_textures.resolved.size(); k++) {
-            auto [stage, binding] = g_textures.bindings[k];
+        for (size_t k = 0; k < layout.sampled.size() && k < g_textures.resolved.size(); k++) {
+            auto [stage, binding] = layout.sampled[k];
             uint32_t slot = binding->binding % 128;
             uint32_t index = stage->stage == ShaderStage::Fragment ? slot : fragment_count + slot;
             if (index < 64 && g_textures.resolved[k].texture) {
@@ -544,6 +542,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                 if (image) out.render_scale[1 + index][0] = image->render_scale;
             }
         }
+        if (!layout.has_storage_images) return out;
         for (const ShaderInfo* shader : shaders) {
             int st = api_stage(shader->stage);
             for (const DescriptorBinding& binding : shader->refl.bindings) {
@@ -685,8 +684,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
     }
     const DrawTextures& t = g_textures;
     static const ResolvedTexture kEmptyResolved{};
-    for (size_t k = 0; k < t.bindings.size(); k++) {
-        auto [s, b] = t.bindings[k];
+    for (size_t k = 0; k < layout.sampled.size(); k++) {
+        auto [s, b] = layout.sampled[k];
         const ResolvedTexture& r = k < t.resolved.size() ? t.resolved[k] : kEmptyResolved;
         VkDescriptorImageInfo ii{};
         ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -696,6 +695,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         d.keys[2].push_back({uint32_t(b->binding), uint32_t(b->type), handle_bits(ii.imageView),
                              handle_bits(ii.sampler), uint64_t(ii.imageLayout)});
     }
+    if (!layout.has_storage_images) return;
     for (const ShaderInfo* s : shaders) {
         int st = api_stage(s->stage);
         for (const DescriptorBinding& b : s->refl.bindings) {
@@ -777,34 +777,28 @@ void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
     }
 }
 
-// Texture bindings of a program's stages and their handles, into g_textures. kNeedBreak: one needs a transfer or a
+// Resolve the current handles in layout.sampled order into g_textures. kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
-uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
+uint32_t gather_textures(const ProgramLayout& layout) {
     cpu_profile::Scope cpu_phase(cpu_profile::Textures);
     DrawTextures& t = g_textures;
     if (draw_slow(kSlowScratch))
         t = DrawTextures{};
-    else
-        t.bindings.clear();
-    uint32_t out = 0;
-    for (const ShaderInfo* s : shaders)
-        for (const DescriptorBinding& b : s->refl.bindings) {
-            if (b.set == 2) t.bindings.push_back({s, &b});
-            if (b.set == 3) out |= kNeedBreak;  // storage images change layout
-        }
-    t.handles.assign(t.bindings.size(), 0);
-    t.resolved.assign(t.bindings.size(), ResolvedTexture{});
+    uint32_t out = layout.has_storage_images ? kNeedBreak : 0;
+    t.handles.assign(layout.sampled.size(), 0);
+    t.resolved.assign(layout.sampled.size(), ResolvedTexture{});
     const uint64_t submit_ns = submit_start_ns();
-    for (size_t k = 0; k < t.bindings.size(); k++) {
-        auto [s, b] = t.bindings[k];
-        int st = api_stage(s->stage);
+    for (size_t k = 0; k < layout.sampled.size(); k++) {
+        auto [s, b] = layout.sampled[k];
         uint64_t handle = 0;
-        if (b->nvn.source == NvnSource::SamplerBinding && b->nvn.index >= 0 && b->nvn.index < 32)
-            handle = g_state.textures[st][b->nvn.index];
-        else if (b->nvn.source == NvnSource::HandleInUniform && b->nvn.bank >= 3) {
-            const Range& r = g_state.uniforms[st][b->nvn.bank - 3];
+        const TextureSource& src = layout.sources[k];
+        if (src.sampler >= 0)
+            handle = g_state.textures[src.stage][src.sampler];
+        else if (src.uniform >= 0) {
+            const Range& r = g_state.uniforms[src.stage][src.uniform];
             const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
-            if (p && uint64_t(b->nvn.word) * 4 + 4 <= r.size) handle = *reinterpret_cast<const uint32_t*>(p + b->nvn.word * 4);
+            if (p && uint64_t(src.word) * 4 + 4 <= r.size)
+                handle = *reinterpret_cast<const uint32_t*>(p + src.word * 4);
         }
         t.handles[k] = handle;
         ResolvedTexture& r = t.resolved[k];

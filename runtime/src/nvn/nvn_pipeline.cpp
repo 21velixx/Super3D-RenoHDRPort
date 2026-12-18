@@ -522,17 +522,30 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
     if (slot && slot->first == stages) return (last = slot)->second;
     auto it = cache.find(stages);
     if (it != cache.end()) return (last = slot = &*it)->second;
+    ProgramLayout pl;
     std::map<uint32_t, VkDescriptorSetLayoutBinding> sets[4];
     for (const ShaderInfo* s : stages)
         for (const DescriptorBinding& b : s->refl.bindings) {
             if (b.set >= 4) continue;
+            if (b.set == 2) {
+                pl.sampled.emplace_back(s, &b);
+                TextureSource src{api_stage(s->stage)};
+                if (b.nvn.source == NvnSource::SamplerBinding && b.nvn.index >= 0 && b.nvn.index < 32)
+                    src.sampler = b.nvn.index;
+                else if (b.nvn.source == NvnSource::HandleInUniform && b.nvn.bank >= 3 && b.nvn.bank - 3 < 18 &&
+                         b.nvn.word >= 0) {
+                    src.uniform = b.nvn.bank - 3;
+                    src.word = b.nvn.word;
+                }
+                pl.sources.push_back(src);
+            }
+            if (b.set == 3) pl.has_storage_images = true;
             auto& vb = sets[b.set][b.binding];
             vb.binding = b.binding;
             vb.descriptorType = VkDescriptorType(b.type);
             vb.descriptorCount = std::max(1u, b.count);
             vb.stageFlags |= stage_bit(s->stage);
         }
-    ProgramLayout pl;
     // Intel needs static UBOs for pipelined replay. Preserve NVIDIA defaults
     // unless the user opts into the static-buffer compatibility workaround.
     static const uint32_t max_dynamic = [] {
@@ -577,7 +590,7 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
     ci.setLayoutCount = 4;
     ci.pSetLayouts = pl.sets;
     p_vkCreatePipelineLayout(vk_device(), &ci, nullptr, &pl.layout);
-    return (last = slot = &*cache.emplace(stages, pl).first)->second;
+    return (last = slot = &*cache.emplace(stages, std::move(pl)).first)->second;
 }
 
 // ---- graphics pipelines ---------------------------------------------------------------------------------------------
