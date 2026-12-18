@@ -343,22 +343,23 @@ void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
 void SetRenderTargets(CPU& c) {
     Cmd cmd{Cmd::SetRenderTargets};
     uint32_t n = std::min<uint32_t>(uint32_t(c.x[1]), 8);
-    cmd.n = n;
+    Targets targets{};
+    targets.color_count = n;
     for (uint32_t k = 0; k < n && c.x[2]; k++) {
-        cmd.a[k] = resolve_texture_key(ld<uint64_t>(c.x[2] + 8 * k));
-        if (Texture* texture = get<Texture>(cmd.a[k])) texture->render_target.store(true, std::memory_order_relaxed);
+        targets.colors[k] = resolve_texture_key(ld<uint64_t>(c.x[2] + 8 * k));
+        if (Texture* texture = get<Texture>(targets.colors[k])) texture->render_target.store(true, std::memory_order_relaxed);
     }
-    cmd.a[8] = resolve_texture_key(c.x[4]);  // depth/stencil
-    if (Texture* texture = get<Texture>(cmd.a[8])) texture->render_target.store(true, std::memory_order_relaxed);
+    targets.depth = resolve_texture_key(c.x[4]);  // depth/stencil
+    if (Texture* texture = get<Texture>(targets.depth)) texture->render_target.store(true, std::memory_order_relaxed);
     // The views pick the level and layer rendered to (a bloom chain renders each mip of one texture in turn).
-    TargetViews tv;
+    auto& tv = targets.views;
     for (uint32_t k = 0; k < n && c.x[3]; k++) {
         ViewInfo v = read_view(c, ld<uint64_t>(c.x[3] + 8 * k));
         tv.level[k] = uint8_t(v.base_level), tv.layer[k] = uint16_t(v.min_layer), tv.format[k] = uint16_t(v.format);
     }
     ViewInfo dv = read_view(c, c.x[5]);
     tv.level[8] = uint8_t(dv.base_level), tv.layer[8] = uint16_t(dv.min_layer), tv.format[8] = uint16_t(dv.format);
-    record(c.x[0], cmd, &tv, sizeof tv);
+    record(c.x[0], cmd, &targets, sizeof targets);
 }
 
 void ClearColor(CPU& c) {

@@ -119,7 +119,8 @@ void SetSamplerPool(CPU& c) {
 
 void UpdateUniformBuffer(CPU& c) {  // the data is copied now: the game's buffer is on its stack
     Cmd cmd{Cmd::UpdateUniformBuffer};
-    cmd.a[0] = c.x[1], cmd.a[1] = c.x[2], cmd.a[2] = c.x[3];
+    cmd.a[0] = c.x[1], cmd.a[1] = c.x[2];
+    cmd.set_update_offset(c.x[3]);
     size_t n = size_t(c.x[4]);
     record(c.x[0], cmd, reinterpret_cast<const void*>(c.x[5]), n);
 }

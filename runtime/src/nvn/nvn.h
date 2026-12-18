@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -372,11 +373,20 @@ struct Cmd {
         Barrier,       // mask: NVNbarrierBits (nvn_state.cpp / nvn_replay.cpp)
     } op;
     uint32_t n = 0, mask = 0;
-    uint64_t a[9] = {};  // textures (render targets: colors then depth), handles, GPU addresses, sizes, ...
+    uint32_t blob = 0;  // index into CmdList::blobs (decoded state, inline data)
+    uint64_t a[2] = {};  // handles, GPU addresses, sizes
     float f[4] = {};
     int32_t i[4] = {};
-    uint32_t blob = 0;  // index into CmdList::blobs (decoded state, inline data)
+
+    // UpdateUniformBuffer also needs a full-width offset. Its integer slots are free.
+    void set_update_offset(uint64_t offset) { std::memcpy(i, &offset, sizeof offset); }
+    uint64_t update_offset() const {
+        uint64_t offset;
+        std::memcpy(&offset, i, sizeof offset);
+        return offset;
+    }
 };
+static_assert(sizeof(Cmd) == 64);
 
 struct BlobSlice {
     uint32_t offset = 0;
@@ -430,10 +440,18 @@ struct PolygonInfo {
 // toward the camera (DEBUG.md #60). NX_EQUAL_SLACK=<units> (default 4; 0, off, on Windows/Linux).
 bool equal_slack_pass(const DepthStencilInfo& d);
 
-struct TargetViews {  // SetRenderTargets' blob: level and layer per color target (0..7) and depth (8)
+struct TargetViews {  // level and layer per color target (0..7) and depth (8)
     uint8_t level[9] = {};
     uint16_t layer[9] = {};
     uint16_t format[9] = {};  // the views' NVN formats (0: the texture's own)
+};
+
+// SetRenderTargets records all attachments together in the list's blob arena.
+struct Targets {
+    uint64_t colors[8] = {};
+    uint32_t color_count = 0;
+    uint64_t depth = 0;
+    TargetViews views;  // level and layer of each (index 8: depth)
 };
 
 std::shared_ptr<CmdList> command_list(uint64_t handle);  // a recorded handle's commands (nvn_cmd.cpp)

@@ -277,12 +277,6 @@ uint64_t gpu_vram_bytes();
 bool debug_snapshots_pending();  // NX_SNAP_*: this submit recorded snapshots (it is then waited for)
 
 // nvn_draw.cpp: replays one draw-related command; ends the render pass it may have open when asked.
-struct Targets {
-    uint64_t colors[8] = {};
-    uint32_t color_count = 0;
-    uint64_t depth = 0;
-    TargetViews views;  // level and layer of each (index 8: depth)
-};
 // Field by field: a memcmp also compared the padding after color_count, which a copy need not keep.
 inline bool targets_same(const Targets& a, const Targets& b) {
     if (a.color_count != b.color_count || a.depth != b.depth) return false;

@@ -55,12 +55,10 @@ void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth
             case Cmd::SetRenderTargets: {  // the pass ends only when a draw or clear needs other targets
                 static const bool always = std::getenv("NX_TARGETS_BREAK") != nullptr;  // bisecting: the old way
                 if (always) draw_end_rendering(cb, 7);
-                st.color_count = c.n;
-                for (uint32_t k = 0; k < 8; k++) st.colors[k] = k < c.n ? c.a[k] : 0;
-                st.depth = c.a[8];
-                st.views = {};
-                if (c.blob < list.blobs.size() && list.blob_len(c.blob) == sizeof(TargetViews))
-                    std::memcpy(&st.views, list.blob_ptr(c.blob), sizeof st.views);
+                if (c.blob < list.blobs.size() && list.blob_len(c.blob) == sizeof(Targets))
+                    std::memcpy(&st, list.blob_ptr(c.blob), sizeof st);
+                else
+                    st = {};
                 break;
             }
             case Cmd::ClearColor:
