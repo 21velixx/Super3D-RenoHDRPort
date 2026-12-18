@@ -319,11 +319,9 @@ struct SetWrite {  // one write of a set, as the set cache compares it
 struct Descriptors {
     VkDescriptorSet sets[4] = {};
     std::vector<VkWriteDescriptorSet> writes;
-    std::vector<uint32_t> set_writes[4];  // indices into writes for each set (dstSet filled when known)
     std::vector<VkDescriptorBufferInfo> buffers;
     std::vector<VkDescriptorImageInfo> images;
-    std::vector<SetWrite> key;  // scratch for the set cache
-    uint8_t used_sets = 0;             // bit k: set k has at least one write
+    std::vector<SetWrite> keys[4];  // in binding order within each set
     uint64_t dynamic = 0;              // set 0 bindings given a dynamic offset (ProgramLayout::dynamic)
     uint32_t dynamic_offset[64] = {};  // their ring offsets, by binding
 };
@@ -361,31 +359,33 @@ uint64_t handle_bits(H h) {
     return v;
 }
 
-// d.sets from the cache or newly made, the writes of the cached ones dropped and the rest pointed at their new sets.
+template <typename H>
+H descriptor_handle(uint64_t bits) {
+    static_assert(sizeof(H) <= sizeof(bits));
+    H h;
+    std::memcpy(&h, &bits, sizeof h);
+    return h;
+}
+
+// Only materialize Vulkan writes for cache misses. Reserve the entire batch before
+// taking pointers so a later set cannot invalidate an earlier write's payload.
 void resolve_sets(const ProgramLayout& layout) {
     Descriptors& d = g_sets;
-    bool any_hit = false, any_miss = false;
-    for (uint32_t k = 0; k < 4; k++) {
-        d.sets[k] = VK_NULL_HANDLE;
-        if (!(d.used_sets >> k & 1)) continue;
-        const auto& indices = d.set_writes[k];
-        if (indices.empty()) continue;
-        d.key.clear();
+    const bool cached = set_cache_on();
+    size_t count = 0;
+    uint32_t hits = 0;
+    for (uint32_t k = 0; k < 4; ++k) {
+        const auto& key = d.keys[k];
+        if (key.empty()) continue;
+        if (!cached) {
+            if (!d.sets[k]) d.sets[k] = descriptor_set(layout.sets[k]);
+            count += key.size();
+            continue;
+        }
         uint64_t h = handle_bits(layout.sets[k]) * 0x9E3779B97F4A7C15ull;
-        for (uint32_t idx : indices) {
-            const VkWriteDescriptorSet& w = d.writes[idx];
-            SetWrite e;
-            e.binding = w.dstBinding, e.type = uint32_t(w.descriptorType);
-            if (w.pBufferInfo)
-                e.a = handle_bits(w.pBufferInfo->buffer), e.b = w.pBufferInfo->offset, e.c = w.pBufferInfo->range;
-            else if (w.pImageInfo)
-                e.a = handle_bits(w.pImageInfo->imageView), e.b = handle_bits(w.pImageInfo->sampler),
-                e.c = uint64_t(w.pImageInfo->imageLayout);
+        for (const SetWrite& e : key)
             for (uint64_t v : {uint64_t(e.binding) << 32 | e.type, e.a, e.b, e.c})
                 h = (h ^ v) * 0x100000001B3ull, h ^= h >> 31;
-            d.key.push_back(e);
-        }
-        d.sets[k] = VK_NULL_HANDLE;
         CachedSet* slot = nullptr;
         for (uint32_t probe = uint32_t(h >> 32);; probe++) {
             CachedSet& c = g_set_cache[probe & (kSetSlots - 1)];
@@ -393,31 +393,43 @@ void resolve_sets(const ProgramLayout& layout) {
                 slot = &c;
                 break;
             }
-            if (c.hash == h && c.layout == layout.sets[k] && c.n == d.key.size() &&
-                std::memcmp(&g_set_arena[c.at], d.key.data(), d.key.size() * sizeof(SetWrite)) == 0) {
+            if (c.hash == h && c.layout == layout.sets[k] && c.n == key.size() &&
+                std::memcmp(&g_set_arena[c.at], key.data(), key.size() * sizeof(SetWrite)) == 0) {
                 d.sets[k] = c.set, g_set_hits++;
+                hits |= 1u << k;
                 break;
             }
         }
-        if (d.sets[k]) {
-            any_hit = true;
-            continue;
-        }
-        any_miss = true;
+        if (d.sets[k]) continue;
         d.sets[k] = descriptor_set(layout.sets[k]), g_set_misses++;
-        for (uint32_t idx : indices) d.writes[idx].dstSet = d.sets[k];
+        count += key.size();
         if (!d.sets[k] || g_set_used >= kSetSlots / 2) continue;
-        *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(d.key.size()), d.sets[k]};
-        g_set_arena.insert(g_set_arena.end(), d.key.begin(), d.key.end());
+        *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(key.size()), d.sets[k]};
+        g_set_arena.insert(g_set_arena.end(), key.begin(), key.end());
         g_set_used++;
     }
-    if (!any_miss) {
-        d.writes.clear();
-    } else if (any_hit) {
-        size_t kept = 0;  // the writes of new sets only
-        for (size_t i = 0; i < d.writes.size(); i++)
-            if (d.writes[i].dstSet) d.writes[kept++] = d.writes[i];
-        d.writes.resize(kept);
+    if (!count) return;
+    d.writes.reserve(count);
+    d.buffers.reserve(d.keys[0].size() + d.keys[1].size());
+    d.images.reserve(d.keys[2].size() + d.keys[3].size());
+    for (uint32_t k = 0; k < 4; ++k) {
+        if (hits & (1u << k)) continue;
+        for (const SetWrite& e : d.keys[k]) {
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = d.sets[k];
+            w.dstBinding = e.binding;
+            w.descriptorCount = 1;
+            w.descriptorType = VkDescriptorType(e.type);
+            if (k < 2) {
+                d.buffers.push_back({descriptor_handle<VkBuffer>(e.a), e.b, e.c});
+                w.pBufferInfo = &d.buffers.back();
+            } else {
+                d.images.push_back({descriptor_handle<VkSampler>(e.b), descriptor_handle<VkImageView>(e.a),
+                                    VkImageLayout(e.c)});
+                w.pImageInfo = &d.images.back();
+            }
+            d.writes.push_back(w);
+        }
     }
 }
 
@@ -435,7 +447,7 @@ void texture_for(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewI
 
 // Descriptor sets for a program's stages from the bound state: buffers (sets 0/1), textures (set 2, g_textures as
 // gather_textures left them), storage images (set 3). Records uploads and layout changes, so it runs outside render
-// passes when textures or images need them. A set is allocated when its first binding is written: the sets no stage
+// passes when textures or images need them. A set is allocated only on a cache miss. The sets no stage
 // declares anything in (usually two of the four) are neither allocated nor bound.
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout,
                 float target_scale) {
@@ -445,23 +457,11 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         d = Descriptors{};
     else {
         d.writes.clear(), d.buffers.clear(), d.images.clear();
-        for (auto& sw : d.set_writes) sw.clear();
+        for (auto& key : d.keys) key.clear();
     }
-    d.used_sets = 0;
     d.dynamic = 0;
-    const bool every_set = draw_slow(kSlowEmptySets), shared = !draw_slow(kSlowUploads), cached = set_cache_on();
+    const bool every_set = draw_slow(kSlowEmptySets), shared = !draw_slow(kSlowUploads);
     for (int k = 0; k < 4; k++) d.sets[k] = every_set ? descriptor_set(layout.sets[k]) : VK_NULL_HANDLE;
-    auto set_of = [&](uint32_t k) {  // with the set cache, made (or found) in bind_sets
-        d.set_writes[k].push_back(uint32_t(d.writes.size()));
-        d.used_sets |= uint8_t(1u << k);
-        if (cached) return VkDescriptorSet(VK_NULL_HANDLE);
-        if (!d.sets[k]) d.sets[k] = descriptor_set(layout.sets[k]);
-        return d.sets[k];
-    };
-    auto& writes = d.writes;
-    auto& buffers = d.buffers;
-    auto& images = d.images;
-    buffers.reserve(1024), images.reserve(1024), writes.reserve(2048);  // pointers into them are kept
     float vw = g_state.has_viewport ? float(g_state.viewport[2]) : 1280.0f;
     float vh = g_state.has_viewport ? float(g_state.viewport[3]) : 720.0f;
     if (g_uw_wide && g_state.has_viewport) vw *= uw_factor();
@@ -627,14 +627,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                 d.dynamic |= 1ull << b.binding, d.dynamic_offset[b.binding] = uint32_t(info.offset);
                 info.offset = 0, type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
             }
-            buffers.push_back(info);
-            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-            w.dstSet = set_of(b.set);
-            w.dstBinding = b.binding;
-            w.descriptorCount = 1;
-            w.descriptorType = type;
-            w.pBufferInfo = &buffers.back();
-            writes.push_back(w);
+            d.keys[b.set].push_back({uint32_t(b.binding), uint32_t(type), handle_bits(info.buffer),
+                                     info.offset, info.range});
         }
     }
     const DrawTextures& t = g_textures;
@@ -647,14 +641,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         ii.imageView = r.texture ? sampled_view(cb, r.texture, b->image, &r.view, &ii.imageLayout, r.object)
                                  : dummy_view(cb, b->image);
         ii.sampler = r.vk_sampler ? r.vk_sampler : sampler_for(r.sampler, b->image.depth);
-        images.push_back(ii);
-        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set_of(2);
-        w.dstBinding = b->binding;
-        w.descriptorCount = 1;
-        w.descriptorType = VkDescriptorType(b->type);
-        w.pImageInfo = &images.back();
-        writes.push_back(w);
+        d.keys[2].push_back({uint32_t(b->binding), uint32_t(b->type), handle_bits(ii.imageView),
+                             handle_bits(ii.sampler), uint64_t(ii.imageLayout)});
     }
     for (const ShaderInfo* s : shaders) {
         int st = api_stage(s->stage);
@@ -670,14 +658,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
             VkDescriptorImageInfo ii{};
             ii.imageView = storage_view(cb, texture, b.image, texture ? &view : nullptr);
             ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-            images.push_back(ii);
-            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-            w.dstSet = set_of(3);
-            w.dstBinding = b.binding;
-            w.descriptorCount = 1;
-            w.descriptorType = VkDescriptorType(b.type);
-            w.pImageInfo = &images.back();
-            writes.push_back(w);
+            d.keys[3].push_back({uint32_t(b.binding), uint32_t(b.type), handle_bits(ii.imageView),
+                                 handle_bits(ii.sampler), uint64_t(ii.imageLayout)});
         }
     }
 }
@@ -697,7 +679,7 @@ uint64_t g_desc_bound = 0, g_desc_kept = 0;
 
 void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayout& layout) {
     Descriptors& d = g_sets;
-    if (set_cache_on()) resolve_sets(layout);
+    resolve_sets(layout);
     if (!d.writes.empty()) p_vkUpdateDescriptorSets(vk_device(), uint32_t(d.writes.size()), d.writes.data(), 0, nullptr);
     // Set 0's dynamic offsets, in binding order (every dynamic binding of the layout; one no stage wrote: 0).
     uint32_t offsets[64];
