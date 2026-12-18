@@ -344,6 +344,19 @@ std::vector<SetWrite> g_set_arena;
 uint64_t g_set_generation = 1, g_set_hits = 0, g_set_misses = 0;
 uint32_t g_set_used = 0;
 
+// The previous immutable key for each set lives in the submit arena. Recheck
+// resolved writes, not just guest handles: uploads, views and layouts can change
+// without a bind command. Dynamic offsets are still compared by bind_sets.
+const CachedSet* g_previous[4] = {};
+bool g_track_sets = true;
+uint64_t g_clean_sets = 0;
+
+void reset_set_tracking() {
+    for (auto& previous : g_previous) previous = nullptr;
+    static const char* mode = std::getenv("NX_SET_DIRTY");
+    g_track_sets = !mode || mode[0] != '0';
+}
+
 bool set_cache_on() {
     static const bool on = [] {
         const char* e = std::getenv("NX_SET_CACHE");
@@ -382,6 +395,17 @@ void resolve_sets(const ProgramLayout& layout) {
             count += key.size();
             continue;
         }
+        if (g_track_sets) {
+            const CachedSet* prev = g_previous[k];
+            if (prev && prev->layout == layout.sets[k] && prev->n == key.size() &&
+                std::memcmp(&g_set_arena[prev->at], key.data(), key.size() * sizeof(SetWrite)) == 0) {
+                d.sets[k] = prev->set;
+                hits |= 1u << k;
+                ++g_set_hits;
+                ++g_clean_sets;
+                continue;
+            }
+        }
         uint64_t h = handle_bits(layout.sets[k]) * 0x9E3779B97F4A7C15ull;
         for (const SetWrite& e : key)
             for (uint64_t v : {uint64_t(e.binding) << 32 | e.type, e.a, e.b, e.c})
@@ -395,6 +419,7 @@ void resolve_sets(const ProgramLayout& layout) {
             }
             if (c.hash == h && c.layout == layout.sets[k] && c.n == key.size() &&
                 std::memcmp(&g_set_arena[c.at], key.data(), key.size() * sizeof(SetWrite)) == 0) {
+                if (g_track_sets) g_previous[k] = &c;
                 d.sets[k] = c.set, g_set_hits++;
                 hits |= 1u << k;
                 break;
@@ -406,6 +431,7 @@ void resolve_sets(const ProgramLayout& layout) {
         if (!d.sets[k] || g_set_used >= kSetSlots / 2) continue;
         *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(key.size()), d.sets[k]};
         g_set_arena.insert(g_set_arena.end(), key.begin(), key.end());
+        if (g_track_sets) g_previous[k] = slot;
         g_set_used++;
     }
     if (!count) return;
@@ -818,6 +844,7 @@ Upload zero_stream() {
 void sets_begin_submit() {
     handles_reset();
     g_bound_desc = BoundDesc{};
+    reset_set_tracking();
     g_set_generation++, g_set_used = 0, g_set_arena.clear();
     g_support_used = g_constants_used = 0;
     if (++g_block_gen == 0) {
@@ -828,6 +855,8 @@ void sets_begin_submit() {
 }
 
 void sets_log() {
+    if (g_clean_sets) log("nvn: unchanged descriptor sets: %llu direct reuses", (unsigned long long)g_clean_sets);
+    g_clean_sets = 0;
     if (g_handle_hits + g_handle_misses + g_sets_skipped)
         log("nvn: texture handles: %llu from the submit's cache, %llu looked up; %llu empty descriptor sets skipped",
             (unsigned long long)g_handle_hits, (unsigned long long)g_handle_misses, (unsigned long long)g_sets_skipped);
