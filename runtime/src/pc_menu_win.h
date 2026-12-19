@@ -117,6 +117,7 @@ struct PcMenuState {
     bool cheat_max_green_stars = false;
     bool cheat_invincibility = false;
     bool cheat_disable_dof = false;
+    bool cheat_disable_bloom = false;
     std::array<int, kPcControlCount> keyboard_bindings = {
         VK_SPACE, VK_SHIFT, 'J', 'K', 'Q', 'E', 'Z', 'C', VK_RETURN, VK_ESCAPE, 'M', 'N',
         VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN,

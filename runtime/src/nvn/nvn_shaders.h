@@ -208,6 +208,7 @@ void support_buffer_set_viewport(SupportBuffer& sb, float width, float height, b
 
 struct ShaderInfo {
     std::string hash;
+    bool bloom_mask = false;
     ShaderStage stage = ShaderStage::Unknown;  // from the SPIR-V execution model
     std::vector<uint32_t> spirv;
     ShaderReflection refl;

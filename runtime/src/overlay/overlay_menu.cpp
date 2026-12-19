@@ -4,6 +4,7 @@
 // with a close X, tabs, and two-pane pages of option rows with the selected row's description on the right
 // (option_rows.cpp). Descriptions are English for now.
 #include <algorithm>
+#include "overlay/bloom_text.h"
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -2911,6 +2912,7 @@ void cheats_tab(MenuContext& c) {
             settings_changed(true);
         }
     };
+    cheat(kBloomText[lang].label, s.cheat_disable_bloom, kBloomText[lang].help);
     cheat(cl.inf_time_label, s.cheat_inf_time, cl.inf_time_desc);
     cheat(cl.lives_999_label, s.cheat_999_lives, cl.lives_999_desc);
     cheat(cl.max_green_stars_label, s.cheat_max_green_stars, cl.max_green_stars_desc);

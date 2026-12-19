@@ -3,6 +3,7 @@
 #include <nx/game.h>
 
 #include <algorithm>
+#include "overlay/bloom_text.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -2339,6 +2340,11 @@ void page_cheats() {
     if (locked) rows::disable_next();
     if (rows::toggle(ct.disable_dof_label, &disable_dof, false, ct.disable_dof_desc))
         overlay::set_cheat_disable_dof(disable_dof);
+    bool disable_bloom = overlay::cheat_disable_bloom();
+    const auto& bloom = overlay::kBloomText[lang];
+    if (locked) rows::disable_next();
+    if (rows::toggle(bloom.label, &disable_bloom, false, bloom.help))
+        overlay::set_cheat_disable_bloom(disable_bloom);
     rows::end();
 }
 

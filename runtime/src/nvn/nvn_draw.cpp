@@ -1226,7 +1226,21 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
 
     trace_render_resolution(t);
     trace_skin(indexed, c, vs, fs);
-    if (indexed) {
+    // AGL can bind two attachments even when the mask shader writes only location 0.
+    if (fs && fs->bloom_mask && tt.color_count && tt.colors[0] && fs->refl.outputs.size() == 1 &&
+        fs->refl.outputs[0].location == 0 && overlay::cheat_disable_bloom()) {
+        // Skipping the mask would leave the previous frame visible. Feed black to the
+        // bloom chain instead. Leave multi-output passes and auto-exposure untouched.
+        VkClearAttachment clear{};
+        clear.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        VkClearRect rect{{{0, 0}, g_pass_extent}, 0, 1};
+        p_vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
+        static bool reported = false;
+        if (!reported) {
+            log("nvn: bloom disabled, mask %s (%ux%u)", fs->hash.c_str(), g_pass_extent.width, g_pass_extent.height);
+            reported = true;
+        }
+    } else if (indexed) {
         uint32_t count = uint32_t(c.i[0]);
         if (g_bound.has_index && g_bound.index.buffer == in.index.buffer && g_bound.index.offset == in.index.offset &&
             g_bound.index_type == in.index_type) {

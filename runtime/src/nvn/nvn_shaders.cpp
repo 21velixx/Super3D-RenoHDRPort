@@ -302,6 +302,55 @@ const ShaderInfo* shader_for(uint64_t code_host, uint64_t control) {
         log("nvn: shader %s %s: %zu bindings, %zu inputs, %zu outputs, c[1] %u bytes", hash.c_str(),
             stage_name(info->stage), info->refl.bindings.size(), info->refl.inputs.size(), info->refl.outputs.size(),
             uint32_t(info->constants.size()));
+    // AglResource / agl_technique_pfx.sharcb / bloom_mask, pixel variants shared by
+    // 1.0.0 and 1.2.2. Gaussian and compose variants also occur in unrelated effects.
+    if (info->stage == ShaderStage::Fragment) {
+        static constexpr const char* masks[] = {
+            "035b192cee04b424", "03b8d209f381311f", "0453e09f4791962c", "075388da482aa56c",
+            "08b98d0befe663b5", "0aee96b00f559c5e", "0b6494317d5e4689", "0cd0d8064b0b3ef3",
+            "0fba0874ca62bcbd", "14b85c729b447287", "15725f792edec09f", "161a42254c4b9da5",
+            "169fa3df45370a7f", "16ce9db33f1f59f3", "1b2b885ea1677d2c", "1b3f3a09e65da561",
+            "1bb899f81d04b6fd", "1c50426085505cbc", "1d55e6d017037dbb", "201791bc2f5b3b37",
+            "207fb7d49a0694ab", "218bafd1b77cf9f8", "2382a9273dfc2678", "23f4e6dd2cc55221",
+            "2543b383de392c5c", "26a85f04a0194dc9", "27d182cb48c40b6c", "28c7c8cb6e2f80de",
+            "2ac0eac3c2bc776f", "2acfd1150dc51150", "2aeb6f189dcc74ee", "2bd7fd36fb5389ed",
+            "2bf2745643cbd9df", "2da55dd82860fdcd", "2dbd0e5f02675237", "2eb22c660638bb1a",
+            "2ec826d6ac5ca7c5", "3087bc7d0105e397", "310905af33f0dab5", "31c6b513f04a9e78",
+            "326770e40374290d", "335d4d5dce9ff4e1", "3648fcec95a7ce5c", "3873e10937ad68f3",
+            "3a366fc9a639dd8a", "3b56ff1ab9f2621c", "3c0b9ee76c7f06ff", "3d0abaf2babce357",
+            "3d7488eff229b23c", "3d7f0392fad54d62", "3fbb696bd05e59bf", "41064334fdb4ce9c",
+            "43880efd085f9eb3", "43dd2b1a6ef6c9b6", "44105813ee17d7a1", "44b00b622fc3461b",
+            "471e801afe37ad05", "476edd874042c3e7", "480068e983541e47", "4b7a05b72a3361ed",
+            "4d26883c7ed6cfc3", "54c1aad4692a8c29", "5b34c93607fb4456", "5b684d8a9b7fdcde",
+            "612d05c10907bcdc", "621a4ed72cafffbc", "6306dcc0dd2471ca", "65e58a4d1cebdb8c",
+            "6821bd26c161634e", "68c980c8a9939596", "6a7c1e96be892ec7", "6c9b1843d657716a",
+            "6eee9b1f82a87c8c", "6f3d178defc993cc", "70ce70ec7d05820e", "713ad99255e562d8",
+            "73ad5f41626a12dd", "73bc72c1913a39dc", "7418d27a26598c8a", "741c6000e18269f0",
+            "759e51bb206ec541", "7972f57865e739f8", "80772a25cb3e533e", "8135f4cd40ad6e15",
+            "813d4c9c65d44949", "8395c77b6042829e", "842b17922ad9b1e8", "86f1a3af4b775730",
+            "874c2cc5e3170326", "8b8aa075c6766977", "8c382f7c367b9a21", "8e4d4c6f1d89195d",
+            "9104bf56090f1c78", "91f5294d8e6d4a7c", "920b0223ab1d92f6", "93830663fb5dcc07",
+            "942444b8384ee72c", "95c36c34137f41b2", "95d8a7ab9283e97b", "98ff913556219ac1",
+            "999b970665d1b779", "99c9c10814f6cc78", "9b0ebbe9eb28e1d9", "9c57c34a9d02f359",
+            "9d58f91b241854c8", "a0144043496c68e0", "a05ded8d440d24f3", "a1405bd4f0977b22",
+            "a339c71b40edfa03", "a576a7f1e75c45e1", "a5a8cd118fce314d", "a866eacf0f9f95bd",
+            "a96ca313c0e7f842", "ae0d35a895d82a75", "af02ea99359ef663", "afa318882b12efef",
+            "b0774cc5c2775819", "b0d3154fa52cf2b9", "b13ee89bcb33eaf5", "b1c12f4936144aff",
+            "b5d7986358361370", "b9f8be00bfe265a2", "ba6b6932ff4cc7b8", "bd75154eca0bdae0",
+            "bf9a26f42eeb2002", "c1d06d46c04b2527", "c2b719f0b09e6aa6", "c3a8673fa2b5df56",
+            "c3b8856608b6cb16", "c55cb2ba1caaacd4", "c97c6406b49cad5a", "cb6902a279bd912b",
+            "ce29cb7c2be48ac4", "d01db7d64c8ceb38", "d182434f7256f80c", "d2276793f33f3438",
+            "d422c28eb96dc12d", "d90e00023094406a", "dc861bceb9b6f927", "dc9d4983562641db",
+            "dd779f15662a5d25", "deeec2fa2ebab1a9", "e01d5924bbc2fdbd", "e2291195f20165ee",
+            "e271a54f8b28c031", "e28e352698af8f89", "e33dc4fd3f4c4fed", "e3985e1bd5ed064f",
+            "e60caf0566adf3a7", "e652529da6e6e553", "e6b0f6105a125b1a", "e79bf4d743ca209b",
+            "e7c4f4e41132570b", "e99c6279afb65477", "ea0e9f01d1af9a0a", "eb64f3a39bcac021",
+            "efae8f2c7b73fc2a", "f002b4648de1291e", "f00635dbc7f6f633", "f592c84cdb496daf",
+            "f6dd1a91c97e1b64", "f74169b53b1dbc81", "f8ee07f4545646a1", "fa416d31fa34dcef",
+            "fa7a8158cbb0650a", "fcc633f7afd6af6d", "fd5ca5475566469f", "fe5da9e0b0250fbf",
+        };
+        info->bloom_mask = std::binary_search(std::begin(masks), std::end(masks), hash);
+    }
     info->dynamic_uniforms = dynamic_uniform_bindings(info.get());
     info->written_storage = written_storage_bindings(info.get());
     info->masks_known = true;

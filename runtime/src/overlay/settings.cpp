@@ -113,6 +113,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "cheat_max_green_stars=%d", &v) == 1) s.cheat_max_green_stars = v != 0;
         else if (std::sscanf(l, "cheat_invincibility=%d", &v) == 1) s.cheat_invincibility = v != 0;
         else if (std::sscanf(l, "cheat_disable_dof=%d", &v) == 1) s.cheat_disable_dof = v != 0;
+        else if (std::sscanf(l, "cheat_disable_bloom=%d", &v) == 1) s.cheat_disable_bloom = v != 0;
         else if (std::sscanf(l, "vsync=%d", &v) == 1) s.vsync = std::clamp(v, 0, 3);
         else if (std::sscanf(l, "low_latency=%d", &v) == 1) s.low_latency = v != 0;
         else if (std::sscanf(l, "early_submit=%d", &v) == 1)
@@ -201,6 +202,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\ncheat_max_green_stars=" << s.cheat_max_green_stars
       << "\ncheat_invincibility=" << s.cheat_invincibility
       << "\ncheat_disable_dof=" << s.cheat_disable_dof
+      << "\ncheat_disable_bloom=" << s.cheat_disable_bloom
       << "\nspeedrun_timer_position=" << s.speedrun_timer_position
       << "\nspeedrun_timer_size=" << s.speedrun_timer_size
       << "\nspeedrun_timer_color=" << s.speedrun_timer_color
