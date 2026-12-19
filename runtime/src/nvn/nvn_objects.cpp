@@ -568,6 +568,23 @@ uint64_t keep_for_slots(uint64_t guest) {
     return kept;
 }
 
+// Under objects_lock. A fresh token is published into exactly one memory
+// pool. Legacy guest addresses can be reused across pools, so scan those.
+void unlink_texture_pool(uint64_t guest) {
+    auto& pools = pool_textures();
+    if ((guest & 0xF000000000000000ull) == kTexTokenBase) {
+        auto o = objects().find(guest);
+        if (o != objects().end()) {
+            if (auto* t = dynamic_cast<Texture*>(o->second.get())) {
+                auto pool = pools.find(t->pool);
+                if (pool != pools.end()) pool->second.erase(guest);
+                return;
+            }
+        }
+    }
+    for (auto& [pool, set] : pools) set.erase(guest);
+}
+
 // The game rarely re-registers those slots: a kept texture nothing sampled for 2 s goes (its slots then sample the
 // dummy, as before). Without this they piled up at ~450 per second (6 GB in two minutes). Under objects_lock.
 void expire_kept() {
@@ -589,7 +606,10 @@ void expire_kept() {
         g_kept_order.pop_front();
         if (!t) continue;
         g_registered.erase(key);
-        for (auto& [pool, set] : pool_textures()) set.erase(key);
+        // Render-target tokens were unlinked before queuing. Only keys
+        // moved by keep_for_slots can still have pool registrations.
+        if ((key & 0xF000000000000000ull) != kTexTokenBase)
+            for (auto& [pool, set] : pool_textures()) set.erase(key);
         defer_object(std::move(o->second));
         objects().erase(o);
         g_released_kept++;
@@ -601,7 +621,8 @@ void TextureFinalize(CPU& c) {
     uint64_t orig_guest = c.x[0];
     uint64_t guest = resolve_texture_key(orig_guest);
     if (guest != orig_guest) st<uint64_t>(orig_guest, 0);
-    if (std::getenv("NX_TRACE_SHADOW_MAP_LIFETIME"))
+    static const bool trace_shadow_map_lifetime = std::getenv("NX_TRACE_SHADOW_MAP_LIFETIME") != nullptr;
+    if (trace_shadow_map_lifetime)
         if (auto* t = get<Texture>(guest); t && t->format == 0x32 && t->width == t->height && t->width >= 1360) {
             auto life = shadow_map_lives.find(guest);
             if (life != shadow_map_lives.end()) {
@@ -622,7 +643,7 @@ void TextureFinalize(CPU& c) {
         note_replaced(guest);  // a replay in flight keeps resolving it (#55)
         hand_image_to_snapshots(guest);
         uint64_t kept = keep_for_slots(guest);
-        for (auto& [pool, set] : pool_textures()) set.erase(guest);
+        if (!kept) unlink_texture_pool(guest);
         expire_kept();
         if (kept) return;
         // On NVN hardware, SetRenderTargets / Copy / Clear bake the texture descriptor into the command stream at
