@@ -246,13 +246,25 @@ struct FastModule {
 FastModule g_fast[4];
 size_t g_fast_count = 0;
 
-void call(CPU& c, uint64_t t) {
+static bool trace_frame_callbacks;
+
+// Keep the normal module dispatch small enough for a tail jump. The slow path
+// also handles HLE calls, whose thread-local diagnostic context must be restored.
+static inline bool resolve_module(uint64_t t, Fn& fn) {
+    for (size_t k = 0; k < g_fast_count; k++) {
+        const FastModule& m = g_fast[k];
+        uint64_t off = t - m.base;
+        if (off < m.text_size) [[likely]] {
+            fn = m.table[off >> 2];
+            return true;
+        }
+    }
+    return false;
+}
+
+[[gnu::noinline]] static void call_slow(CPU& c, uint64_t t, bool module, Fn fn) {
     // Wonder's per-frame routine and frame governor have a few useful indirect-call sites. When requested,
     // report distinct targets and batch timing/value data without flooding nx.log.
-    static const bool trace_frame_callbacks = [] {
-        const char* e = std::getenv("NX_TRACE_FRAME_CALLBACKS");
-        return e && *e && *e != '0';
-    }();
     int frame_callback_site = -1;
     if (trace_frame_callbacks) {
         constexpr uint64_t main_base = 0x4000000000ull;
@@ -313,104 +325,99 @@ void call(CPU& c, uint64_t t) {
             }
         }
     }
-    for (size_t k = 0; k < g_fast_count; k++) {
-        const FastModule& m = g_fast[k];
-        uint64_t off = t - m.base;
-        if (off < m.text_size) [[likely]] {
-            Fn fn = m.table[off >> 2];
-            if (!fn) [[unlikely]] {
-                for (int k = 0; k < 31; k += 4)
-                    log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)c.x[k],
-                        (unsigned long long)c.x[k + 1], (unsigned long long)c.x[k + 2],
-                        (unsigned long long)(k + 3 < 31 ? c.x[k + 3] : c.x[31]));
-                backtrace(c);
-                fatal("call into the middle of a function: %s (lr %s)", describe(t).c_str(), describe(c.x[30]).c_str());
-            }
-            if (trace_frame_callbacks && frame_callback_site >= 0) {
-                using Clock = std::chrono::steady_clock;
-                const auto start = Clock::now();
-                // main+0xe1914 stores the elapsed guest ticks at object+0x118 immediately
-                // before dispatching this callback. Capture that delta and the callback's
-                // host cost in batches so the trace can tell whether the game update is
-                // tied to elapsed time without producing a log line every frame.
-                uint64_t guest_delta_ticks = 0;
-                if (frame_callback_site == 3 && c.x[0])
-                    guest_delta_ticks = ld<uint64_t>(c.x[0] + 0x118);
-                const uint64_t governor_value = frame_callback_site == 5 ? c.x[1] : 0;
-                fn(c);
-                const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
-                struct FrameCallbackStats {
-                    uint64_t count = 0;
-                    uint64_t guest_ticks = 0;
-                    uint64_t min_ticks = UINT64_MAX;
-                    uint64_t max_ticks = 0;
-                    uint64_t host_ns = 0;
-                    uint64_t max_host_ns = 0;
-                    uint64_t value_one = 0;
-                    uint64_t value_two = 0;
-                    uint64_t value_other = 0;
-                    uint64_t min_value = UINT64_MAX;
-                    uint64_t max_value = 0;
-                };
-                static std::mutex stats_lock;
-                static std::array<FrameCallbackStats, 6> stats{};
-                bool report = false;
-                FrameCallbackStats snapshot;
-                {
-                    std::lock_guard lk(stats_lock);
-                    auto& s = stats[frame_callback_site];
-                    ++s.count;
-                    if (frame_callback_site == 3) {
-                        s.guest_ticks += guest_delta_ticks;
-                        s.min_ticks = std::min(s.min_ticks, guest_delta_ticks);
-                        s.max_ticks = std::max(s.max_ticks, guest_delta_ticks);
-                    }
-                    if (frame_callback_site == 5) {
-                        s.min_value = std::min(s.min_value, governor_value);
-                        s.max_value = std::max(s.max_value, governor_value);
-                        if (governor_value == 1) ++s.value_one;
-                        else if (governor_value == 2) ++s.value_two;
-                        else ++s.value_other;
-                    }
-                    const auto host_ns = static_cast<uint64_t>(elapsed);
-                    s.host_ns += host_ns;
-                    s.max_host_ns = std::max(s.max_host_ns, host_ns);
-                    if (s.count >= 300) {
-                        snapshot = s;
-                        s = {};
-                        report = true;
-                    }
-                }
-                if (report) {
-                    constexpr std::array<const char*, 6> names = {"vtable+0xe8", "vtable+0xf0", "vtable+0x70",
-                                                                   "vtable+0x110", "vtable+0x118", "governor-value"};
-                    if (frame_callback_site == 3) {
-                        log("frame-callback-stats: %s n=%llu guest-delta-us min/avg/max=%.2f/%.2f/%.2f host-us avg/max=%.2f/%.2f",
-                            names[frame_callback_site], (unsigned long long)snapshot.count,
-                            double(snapshot.min_ticks) * 1'000'000.0 / 19'200'000.0,
-                            double(snapshot.guest_ticks) * 1'000'000.0 / (19'200'000.0 * snapshot.count),
-                            double(snapshot.max_ticks) * 1'000'000.0 / 19'200'000.0,
-                            double(snapshot.host_ns) / (1000.0 * snapshot.count),
-                            double(snapshot.max_host_ns) / 1000.0);
-                    } else if (frame_callback_site == 5) {
-                        log("frame-callback-stats: %s n=%llu value[min/max]=%llu/%llu counts[1/2/other]=%llu/%llu/%llu host-us avg/max=%.2f/%.2f",
-                            names[frame_callback_site], (unsigned long long)snapshot.count,
-                            (unsigned long long)snapshot.min_value, (unsigned long long)snapshot.max_value,
-                            (unsigned long long)snapshot.value_one, (unsigned long long)snapshot.value_two,
-                            (unsigned long long)snapshot.value_other,
-                            double(snapshot.host_ns) / (1000.0 * snapshot.count),
-                            double(snapshot.max_host_ns) / 1000.0);
-                    } else {
-                        log("frame-callback-stats: %s n=%llu host-us avg/max=%.2f/%.2f", names[frame_callback_site],
-                            (unsigned long long)snapshot.count, double(snapshot.host_ns) / (1000.0 * snapshot.count),
-                            double(snapshot.max_host_ns) / 1000.0);
-                    }
-                }
-            } else {
-                fn(c);
-            }
-            return;
+    if (module) {
+        if (!fn) [[unlikely]] {
+            for (int k = 0; k < 31; k += 4)
+                log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)c.x[k],
+                    (unsigned long long)c.x[k + 1], (unsigned long long)c.x[k + 2],
+                    (unsigned long long)(k + 3 < 31 ? c.x[k + 3] : c.x[31]));
+            backtrace(c);
+            fatal("call into the middle of a function: %s (lr %s)", describe(t).c_str(), describe(c.x[30]).c_str());
         }
+        if (trace_frame_callbacks && frame_callback_site >= 0) {
+            using Clock = std::chrono::steady_clock;
+            const auto start = Clock::now();
+            // main+0xe1914 stores the elapsed guest ticks at object+0x118 immediately
+            // before dispatching this callback. Capture that delta and the callback's
+            // host cost in batches so the trace can tell whether the game update is
+            // tied to elapsed time without producing a log line every frame.
+            uint64_t guest_delta_ticks = 0;
+            if (frame_callback_site == 3 && c.x[0])
+                guest_delta_ticks = ld<uint64_t>(c.x[0] + 0x118);
+            const uint64_t governor_value = frame_callback_site == 5 ? c.x[1] : 0;
+            fn(c);
+            const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+            struct FrameCallbackStats {
+                uint64_t count = 0;
+                uint64_t guest_ticks = 0;
+                uint64_t min_ticks = UINT64_MAX;
+                uint64_t max_ticks = 0;
+                uint64_t host_ns = 0;
+                uint64_t max_host_ns = 0;
+                uint64_t value_one = 0;
+                uint64_t value_two = 0;
+                uint64_t value_other = 0;
+                uint64_t min_value = UINT64_MAX;
+                uint64_t max_value = 0;
+            };
+            static std::mutex stats_lock;
+            static std::array<FrameCallbackStats, 6> stats{};
+            bool report = false;
+            FrameCallbackStats snapshot;
+            {
+                std::lock_guard lk(stats_lock);
+                auto& s = stats[frame_callback_site];
+                ++s.count;
+                if (frame_callback_site == 3) {
+                    s.guest_ticks += guest_delta_ticks;
+                    s.min_ticks = std::min(s.min_ticks, guest_delta_ticks);
+                    s.max_ticks = std::max(s.max_ticks, guest_delta_ticks);
+                }
+                if (frame_callback_site == 5) {
+                    s.min_value = std::min(s.min_value, governor_value);
+                    s.max_value = std::max(s.max_value, governor_value);
+                    if (governor_value == 1) ++s.value_one;
+                    else if (governor_value == 2) ++s.value_two;
+                    else ++s.value_other;
+                }
+                const auto host_ns = static_cast<uint64_t>(elapsed);
+                s.host_ns += host_ns;
+                s.max_host_ns = std::max(s.max_host_ns, host_ns);
+                if (s.count >= 300) {
+                    snapshot = s;
+                    s = {};
+                    report = true;
+                }
+            }
+            if (report) {
+                constexpr std::array<const char*, 6> names = {"vtable+0xe8", "vtable+0xf0", "vtable+0x70",
+                                                               "vtable+0x110", "vtable+0x118", "governor-value"};
+                if (frame_callback_site == 3) {
+                    log("frame-callback-stats: %s n=%llu guest-delta-us min/avg/max=%.2f/%.2f/%.2f host-us avg/max=%.2f/%.2f",
+                        names[frame_callback_site], (unsigned long long)snapshot.count,
+                        double(snapshot.min_ticks) * 1'000'000.0 / 19'200'000.0,
+                        double(snapshot.guest_ticks) * 1'000'000.0 / (19'200'000.0 * snapshot.count),
+                        double(snapshot.max_ticks) * 1'000'000.0 / 19'200'000.0,
+                        double(snapshot.host_ns) / (1000.0 * snapshot.count),
+                        double(snapshot.max_host_ns) / 1000.0);
+                } else if (frame_callback_site == 5) {
+                    log("frame-callback-stats: %s n=%llu value[min/max]=%llu/%llu counts[1/2/other]=%llu/%llu/%llu host-us avg/max=%.2f/%.2f",
+                        names[frame_callback_site], (unsigned long long)snapshot.count,
+                        (unsigned long long)snapshot.min_value, (unsigned long long)snapshot.max_value,
+                        (unsigned long long)snapshot.value_one, (unsigned long long)snapshot.value_two,
+                        (unsigned long long)snapshot.value_other,
+                        double(snapshot.host_ns) / (1000.0 * snapshot.count),
+                        double(snapshot.max_host_ns) / 1000.0);
+                } else {
+                    log("frame-callback-stats: %s n=%llu host-us avg/max=%.2f/%.2f", names[frame_callback_site],
+                        (unsigned long long)snapshot.count, double(snapshot.host_ns) / (1000.0 * snapshot.count),
+                        double(snapshot.max_host_ns) / 1000.0);
+                }
+            }
+        } else {
+            fn(c);
+        }
+        return;
     }
     uint64_t off = t - kThunkBase;
     if (off < kThunkSize && off / 16 < g_thunks.size()) {
@@ -431,6 +438,14 @@ void call(CPU& c, uint64_t t) {
         fp = next;
     }
     fatal("call to %llx (%s), lr %s", (unsigned long long)t, describe(t).c_str(), describe(c.x[30]).c_str());
+}
+
+void call(CPU& c, uint64_t t) {
+    Fn fn = nullptr;
+    const bool module = resolve_module(t, fn);
+    if (fn && !trace_frame_callbacks) [[likely]]
+        return fn(c);
+    call_slow(c, t, module, fn);
 }
 
 void trace_sp(CPU& c, uint64_t pc) {
@@ -458,6 +473,8 @@ uint64_t find_symbol(const char* name) {
 }
 
 void load_modules(const ModuleInfo* const* mods, size_t count, const std::string& data_dir) {
+    const char* trace = std::getenv("NX_TRACE_FRAME_CALLBACKS");
+    trace_frame_callbacks = trace && *trace && *trace != '0';
     // Map every module first so symbols of all of them are known before relocating.
     for (size_t i = 0; i < count; i++) {
         const ModuleInfo* mi = mods[i];
