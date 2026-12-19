@@ -26,6 +26,25 @@ enum Physical : int {
     PhyStart, PhyBack, PhyStickL, PhyStickR, PhyLeft, PhyUp, PhyRight, PhyDown,
 };
 
+enum class HudItem {
+    Timer, Lives, Coins, Score, GreenStars, Stamps, Reserve, WorldName, MenuHints,
+    CatShines, Shards, IslandGoals, AreaName, ChallengeTimer, HudCount
+};
+inline constexpr int HudCount = int(HudItem::HudCount);
+inline constexpr int hud_mask = (1 << HudCount) - 1;
+// One mask per game. Old settings applied the same mask to both games.
+inline constexpr int hud_bit(HudItem item, bool fury) {
+    return 1 << (int(item) + (fury ? HudCount : 0));
+}
+inline constexpr int split_hud(int legacy) {
+    const int mask = legacy < 0 ? 0 : legacy & hud_mask;
+    return mask | (mask << HudCount);
+}
+inline constexpr int read_split_hud(int value) {
+    return value < 0 ? 0 : value & split_hud(hud_mask);
+}
+int hidden_hud();
+
 struct Settings {
     int width = 1280, height = 720;
     int aspect_ratio = 0;  // 0 original, 1 21:9, 2 32:9, 3 16:10
@@ -48,6 +67,7 @@ struct Settings {
     bool muted = false, mute_in_background = false, pause_in_background = false, fullscreen = false, always_on_top = false;
     bool metrics_enabled = false, low_vram_profile = false;
     bool discord_rpc = true;
+    int hidden_hud = 0;
     bool metric_fps = true, metric_one_percent_low = true, metric_game_speed = true, metric_frametime_graph = true;
     int overlay_position = 0;  // top left, top right, bottom left, bottom right
     bool speedrun_timer = false;

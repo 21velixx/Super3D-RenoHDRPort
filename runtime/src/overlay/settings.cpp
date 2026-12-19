@@ -71,6 +71,8 @@ bool load_settings(const std::string& path, Settings& s) {
         }
         else if (std::sscanf(l, "button_icons=%d", &v) == 1) s.button_icons = std::clamp(v, 0, 3);
         else if (std::sscanf(l, "metrics_enabled=%d", &v) == 1) s.metrics_enabled = v != 0;
+        else if (std::sscanf(l, "hidden_hud=%d", &v) == 1) s.hidden_hud = split_hud(v);
+        else if (std::sscanf(l, "hidden_hud_split=%d", &v) == 1) s.hidden_hud = read_split_hud(v);
         else if (std::sscanf(l, "metric_fps=%d", &v) == 1) s.metric_fps = v != 0;
         else if (std::sscanf(l, "metric_one_percent_low=%d", &v) == 1) s.metric_one_percent_low = v != 0;
         else if (std::sscanf(l, "metric_game_speed=%d", &v) == 1) s.metric_game_speed = v != 0;
@@ -189,6 +191,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nwiiu_physics=" << s.wiiu_physics
       << "\nanalog_360=" << s.analog_360
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
+      << "\nhidden_hud_split=" << s.hidden_hud
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low
       << "\nmetric_game_speed=" << s.metric_game_speed << "\nmetric_frametime_graph=" << s.metric_frametime_graph

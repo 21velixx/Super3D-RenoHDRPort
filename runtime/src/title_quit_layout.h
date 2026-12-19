@@ -60,7 +60,8 @@ inline void put32(uint8_t* p, uint32_t value) {
 
 // Grow one member of a little-endian SARC. Both nested archives share
 // one insertion point. Preserve alignment of every following file.
-inline bool grow_member(uint8_t*& data, size_t& size, const char* name) {
+inline bool grow_member(uint8_t*& data, size_t& size, const char* name, uint32_t growth = pane_bytes,
+                        uint32_t padding = 0) {
     if (size < 40 || std::memcmp(data, "SARC", 4) || rd32_le(data + 8) != size ||
         rd16_le(data + 6) != 0xfeff || std::memcmp(data + 20, "SFAT", 4)) return false;
     const size_t count = rd16_le(data + 26), strings = 40 + count * 16;
@@ -81,12 +82,12 @@ inline bool grow_member(uint8_t*& data, size_t& size, const char* name) {
         auto* entry = data + 32 + i * 16;
         if (entry == target) continue;
         if (rd32_le(entry + 8) >= end) {
-            put32(entry + 8, rd32_le(entry + 8) + pane_bytes);
-            put32(entry + 12, rd32_le(entry + 12) + pane_bytes);
+            put32(entry + 8, rd32_le(entry + 8) + growth);
+            put32(entry + 12, rd32_le(entry + 12) + growth);
         } else if (rd32_le(entry + 12) > start) return false;
     }
-    put32(target + 12, end + pane_bytes);
-    put32(data + 8, uint32_t(size) + pane_bytes);
+    put32(target + 12, end + growth - padding);
+    put32(data + 8, uint32_t(size) + growth);
     data += base + start;
     size = end - start;
     return true;

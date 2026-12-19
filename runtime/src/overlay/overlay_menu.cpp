@@ -2024,6 +2024,22 @@ void controls(MenuContext& c, const Labels& l) {
     rows::end();
 }
 
+static constexpr const char* hud_text[13][2 + HudCount] = {
+    {"HUD", "Restart the game to apply changes. Hiding the timer does not stop the countdown.", "Timer", "Lives", "Coins", "Score", "Green Stars", "Stamps", "Reserve items", "World name", "Menu hints", "Cat Shines", "Cat Shine Shards", "Island objectives", "Area name", "Challenge timer"},
+    {"HUD", "Riavvia il gioco per applicare le modifiche. Il conto alla rovescia continua anche se nascondi il timer.", "Timer", "Vite", "Monete", "Punteggio", "Stelle verdi", "Timbri", "Oggetti di riserva", "Nome del mondo", "Comandi del menu", "Solegatti", "Frammenti di solegatto", "Obiettivi dell’isola", "Nome dell’area", "Timer delle sfide"},
+    {"HUD", "Änderungen werden nach einem Neustart des Spiels sichtbar. Die Zeit läuft auch bei ausgeblendeter Anzeige weiter.", "Zeit", "Leben", "Münzen", "Punkte", "Grünsterne", "Stempel", "Reserve-Items", "Weltname", "Menühinweise", "Katzen-Insignien", "Katzen-Insigne-Stücke", "Inselziele", "Gebietsname", "Zeit für Herausforderungen"},
+    {"HUD", "Redémarrez le jeu pour appliquer les changements. Seul l’affichage change. Le temps continue de s’écouler.", "Chronomètre", "Vies", "Pièces", "Score", "Étoiles vertes", "Tampons", "Objets en réserve", "Nom du monde", "Commandes du menu", "Astres félins", "Fragments d’astre félin", "Objectifs de l’île", "Nom de la zone", "Chrono des défis"},
+    {"HUD", "Reinicia el juego para aplicar los cambios. Solo cambia la interfaz. El tiempo sigue corriendo.", "Temporizador", "Vidas", "Monedas", "Puntuación", "Estrellas verdes", "Sellos", "Objetos de reserva", "Nombre del mundo", "Controles del menú", "Soles felinos", "Fragmentos de sol felino", "Objetivos de la isla", "Nombre de la zona", "Temporizador del desafío"},
+    {"HUD", "게임을 다시 시작하면 적용됩니다. 표시만 바뀌며 시간은 계속 흐릅니다.", "타이머", "남은 목숨", "코인", "점수", "그린스타", "스탬프", "보관 아이템", "월드 이름", "메뉴 안내", "고양이샤인", "고양이샤인 칩", "섬 목표", "지역 이름", "도전 타이머"},
+    {"HUD", "ゲームの再起動後に反映されます。表示のみが変わり、残り時間は減り続けます。", "残り時間", "残り人数", "コイン", "スコア", "グリーンスター", "ハンコ", "ストックアイテム", "ワールド名", "メニュー操作ガイド", "ネコシャイン", "ネコシャインチップ", "島の目標", "エリア名", "チャレンジの残り時間"},
+    {"واجهة اللعب", "أعد تشغيل اللعبة لتطبيق التغييرات. يتغير العرض فقط ويستمر العد التنازلي.", "المؤقت", "عدد المحاولات", "العملات", "النقاط", "النجوم الخضراء", "الأختام", "العناصر الاحتياطية", "اسم العالم", "تلميحات القائمة", "شموس القطط", "أجزاء شموس القطط", "أهداف الجزيرة", "اسم المنطقة", "مؤقت التحدي"},
+    {"Интерфейс", "Изменения вступят в силу после перезапуска игры. Меняется только отображение. Время продолжает идти.", "Таймер", "Жизни", "Монеты", "Счёт", "Зелёные звёзды", "Печати", "Запасные предметы", "Название мира", "Подсказки меню", "Котофеи солнца", "Осколки котофеи солнца", "Задачи острова", "Название зоны", "Таймер испытания"},
+    {"HUD", "Değişiklikler oyun yeniden başlatıldığında uygulanır. Yalnızca görünüm değişir. Süre işlemeye devam eder.", "Zamanlayıcı", "Canlar", "Altın paralar", "Puan", "Yeşil yıldızlar", "Damgalar", "Yedek eşyalar", "Dünya adı", "Menü ipuçları", "Kedi güneşleri", "Kedi güneşi parçaları", "Ada hedefleri", "Bölge adı", "Mücadele süresi"},
+    {"HUD", "Start het spel opnieuw om de wijzigingen toe te passen. Alleen de weergave verandert. De tijd loopt door.", "Timer", "Levens", "Munten", "Score", "Groene sterren", "Stempels", "Reservevoorwerpen", "Wereldnaam", "Menu-aanwijzingen", "Kattenzonnen", "Kattenzonstukjes", "Eilanddoelen", "Gebiedsnaam", "Uitdagingstimer"},
+    {"游戏界面", "重启游戏后生效。仅改变显示，倒计时仍会继续。", "计时器", "剩余生命", "金币", "分数", "绿色星星", "印章", "备用道具", "世界名称", "菜单提示", "猫咪太阳之力", "猫咪太阳之力晶币", "岛屿目标", "区域名称", "挑战计时器"},
+    {"遊戲介面", "重新啟動遊戲後生效。僅變更顯示，倒數計時仍會繼續。", "計時器", "剩餘生命", "金幣", "分數", "綠色星星", "印章", "備用道具", "世界名稱", "選單提示", "貓咪太陽之力", "貓咪太陽之力晶幣", "島嶼目標", "區域名稱", "挑戰計時器"},
+};
+
 void overlay_tab(MenuContext& c) {
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
@@ -2047,11 +2063,32 @@ void overlay_tab(MenuContext& c) {
     if (!s.metrics_enabled) rows::disable_next();
     if (rows::choice(o[5], &s.overlay_position, kPositions[lang], 4, kDefaults.overlay_position, translated_desc(desc::position, lang)))
         settings_changed(true);
+    const auto& hud = hud_text[lang];
+    const auto hud_group = [&](const char* game, bool fury, const auto& items) {
+        ImGui::PushID(game);
+        rows::section((std::string(hud[0]) + " - " + game).c_str());
+        for (HudItem item : items) {
+            const int bit = hud_bit(item, fury);
+            bool visible = !(s.hidden_hud & bit);
+            if (rows::toggle(hud[2 + int(item)], &visible, true, hud[1])) {
+                if (visible) s.hidden_hud &= ~bit;
+                else s.hidden_hud |= bit;
+                settings_changed(true);
+            }
+        }
+        ImGui::PopID();
+    };
+    using enum HudItem;
+    static constexpr HudItem world[] = {Timer, Lives, Coins, Score, GreenStars, Stamps, Reserve, WorldName, MenuHints};
+    static constexpr HudItem fury[] = {Coins, Reserve, CatShines, Shards, IslandGoals, AreaName, ChallengeTimer, MenuHints};
+    hud_group("3D World", false, world);
+    hud_group("Bowser's Fury", true, fury);
     rows::section(kExtraUiText[lang].reset_sec);
     {
         char rlabel[64];
         std::snprintf(rlabel, sizeof rlabel, kExtraUiText[lang].reset_tab_fmt, kLabels[lang].overlay);
         if (rows::action(rlabel, "", kExtraUiText[lang].reset_tab_desc)) {
+            s.hidden_hud = kDefaults.hidden_hud;
             s.metrics_enabled = kDefaults.metrics_enabled;
             s.metric_fps = kDefaults.metric_fps;
             s.metric_one_percent_low = kDefaults.metric_one_percent_low;

@@ -23,7 +23,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include <unistd.h>
 #endif
 
-#include "title_quit_layout.h"
+#include "hud_layout.h"
 #include <nx/runtime.h>
 #include <nx/game.h>
 
@@ -342,11 +342,15 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
     FILE* f = plat::fopen_utf8(utf8(p), (mode & 2) ? "r+b" : "rb");
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
     const bool title = title_quit::enabled && guest.ends_with("/RCS_TopMenu.szs");
-    if (f && (title || guest.ends_with("/FontData.szs"))) {
+    const int masks = overlay::hidden_hud();
+    auto scene = masks && !(mode & 2) ? hud::scene(guest) : std::string_view{};
+    const int hidden = (scene == "SingleModeSceneLayout" ? masks >> overlay::HudCount : masks) & overlay::hud_mask;
+    if (!hidden) scene = {};
+    if (f && (title || !scene.empty() || guest.ends_with("/FontData.szs"))) {
         const plat::ButtonPromptConfig cfg = plat::button_prompt_config();
         const bool default_nintendo = (cfg.style == 1 && cfg.bindings[0] == 1 && cfg.bindings[1] == 0 &&
                                        cfg.bindings[2] == 3 && cfg.bindings[3] == 2);
-        if (title || !default_nintendo) {
+        if (title || !scene.empty() || !default_nintendo) {
             std::fseek(f, 0, SEEK_END);
             const long sz = std::ftell(f);
             std::fseek(f, 0, SEEK_SET);
@@ -354,14 +358,17 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
                 std::vector<uint8_t> raw((size_t(sz)));
                 if (std::fread(raw.data(), 1, raw.size(), f) == raw.size()) {
                     std::vector<uint8_t> patched;
-                    if (title ? title_quit::patch_layout(raw, patched) : remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)) {
+                    if (!scene.empty() ? hud::patch(raw, patched, scene, hidden)
+                        : title ? title_quit::patch_layout(raw, patched)
+                                : remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)) {
                         if (FILE* vf = std::tmpfile()) {
-                            std::fwrite(patched.data(), 1, patched.size(), vf);
-                            std::fflush(vf);
-                            std::fclose(f);
-                            f = vf;
-                            if (title) title_quit::patched = true;
-                            else log("fs: remapped FontData.szs button icons (style %d)", cfg.style);
+                            if (std::fwrite(patched.data(), 1, patched.size(), vf) == patched.size() && !std::fflush(vf)) {
+                                std::fclose(f);
+                                f = vf;
+                                if (title) title_quit::patched = true;
+                                else if (!scene.empty()) log("fs: HUD %s hidden=%x", guest.c_str(), unsigned(hidden));
+                                else log("fs: remapped FontData.szs button icons (style %d)", cfg.style);
+                            } else std::fclose(vf);
                         }
                     }
                 }

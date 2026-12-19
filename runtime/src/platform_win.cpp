@@ -459,6 +459,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background, o.fullscreen = s.fullscreen;
     o.always_on_top = s.always_on_top, o.metrics_enabled = s.metrics_enabled, o.low_vram_profile = s.low_vram_profile, o.discord_rpc = s.discord_rpc;
+    o.hidden_hud = s.hidden_hud;
     o.metric_fps = s.metric_fps, o.metric_one_percent_low = s.metric_one_percent_low;
     o.metric_game_speed = s.metric_game_speed, o.metric_frametime_graph = s.metric_frametime_graph;
     o.overlay_position = s.overlay_position, o.controller_custom_mask = s.controller_custom_mask;
@@ -501,6 +502,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background, s.fullscreen = o.fullscreen;
     s.always_on_top = o.always_on_top, s.metrics_enabled = o.metrics_enabled, s.low_vram_profile = o.low_vram_profile, s.discord_rpc = o.discord_rpc;
+    s.hidden_hud = o.hidden_hud;
     s.metric_fps = o.metric_fps, s.metric_one_percent_low = o.metric_one_percent_low;
     s.metric_game_speed = o.metric_game_speed, s.metric_frametime_graph = o.metric_frametime_graph;
     s.overlay_position = o.overlay_position, s.controller_custom_mask = o.controller_custom_mask;
@@ -666,6 +668,7 @@ static void save_pc_settings() {
          << "\ndiscord_rpc=" << g_pc_settings.discord_rpc
          << "\ncontroller_preset=" << g_pc_settings.controller_preset
          << "\nbutton_icons=" << g_pc_settings.button_icons
+         << "\nhidden_hud_split=" << g_pc_settings.hidden_hud
          << "\nmetrics_enabled=" << g_pc_settings.metrics_enabled << "\nmetric_fps=" << g_pc_settings.metric_fps
          << "\nmetric_one_percent_low=" << g_pc_settings.metric_one_percent_low
          << "\nmetric_game_speed=" << g_pc_settings.metric_game_speed
@@ -795,6 +798,10 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "button_icons=%d", &value) == 1)
             state.button_icons = std::clamp(value, 0, 3);
         else if (std::sscanf(line.c_str(), "metrics_enabled=%d", &value) == 1) state.metrics_enabled = value != 0;
+        else if (std::sscanf(line.c_str(), "hidden_hud=%d", &value) == 1)
+            state.hidden_hud = overlay::split_hud(value);
+        else if (std::sscanf(line.c_str(), "hidden_hud_split=%d", &value) == 1)
+            state.hidden_hud = overlay::read_split_hud(value);
         else if (std::sscanf(line.c_str(), "metric_fps=%d", &value) == 1) state.metric_fps = value != 0;
         else if (std::sscanf(line.c_str(), "metric_one_percent_low=%d", &value) == 1)
             state.metric_one_percent_low = value != 0;
