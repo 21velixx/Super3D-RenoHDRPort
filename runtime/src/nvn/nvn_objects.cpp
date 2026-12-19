@@ -281,16 +281,38 @@ std::atomic<uint64_t> buffer_epoch{1};
 
 Buffer* lookup_buffer(uint64_t guest) {
     if (t_replay_mark || t_replay_serial) return get<Buffer>(guest);
-    struct Slot {
-        uint64_t key, epoch;
+    // Four ways share an epoch. Keep the most recent hit first and evict
+    // the least recently used entry only after a successful lookup.
+    struct Entry {
+        uint64_t key;
         Buffer* value;
     };
-    thread_local Slot slots[4096]{};
-    auto& slot = slots[(guest * 0x9E3779B97F4A7C15ull) >> 52];
+    struct Set {
+        uint64_t epoch;
+        unsigned count;
+        Entry entries[4];
+    };
+    thread_local Set sets[4096]{};
+    auto& set = sets[(guest * 0x9E3779B97F4A7C15ull) >> 52];
     const auto epoch = buffer_epoch.load(std::memory_order_acquire);
-    if (slot.key == guest && slot.epoch == epoch) return slot.value;
-    Buffer* b = get<Buffer>(guest);
-    if (b) slot = {guest, epoch, b};
+    if (set.epoch != epoch) {
+        set.epoch = epoch;
+        set.count = 0;
+    }
+    unsigned i = 0;
+    while (i < set.count && set.entries[i].key != guest) ++i;
+    Buffer* b;
+    if (i < set.count) {
+        b = set.entries[i].value;
+        if (!i) return b;
+    } else {
+        b = get<Buffer>(guest);
+        if (!b) return nullptr;
+        if (set.count < 4) ++set.count;
+        else i = 3;
+    }
+    for (; i > 0; --i) set.entries[i] = set.entries[i - 1];
+    set.entries[0] = {guest, b};
     return b;
 }
 
