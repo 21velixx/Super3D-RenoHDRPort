@@ -285,6 +285,15 @@ struct RenderOut {
 };
 RenderOut g_render;
 
+// Optional one-second windows, including frames without a device sink.
+// DSP and output counters belong to the render thread. Updates run on the client.
+const bool trace_audio = std::getenv("NX_AUDIO_TRACE") != nullptr;
+std::atomic<unsigned> audio_updates{0};
+struct AudioTrace {
+    unsigned sinks = 0, nonzero = 0, mixed = 0, audible = 0, commands = 0;
+    unsigned dropped = 0, underruns = 0;
+} audio_trace;
+
 bool render_owns(void* ctx) {
     auto p = static_cast<const uint8_t*>(ctx), b = reinterpret_cast<const uint8_t*>(g_render.blocks);
     return p >= b && p < b + sizeof g_render.blocks;
@@ -297,7 +306,7 @@ void render_block_done(void* ctx) {
 
 void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListProcessor after Process
     uint64_t cmd = ld<uint64_t>(proc) + 0x20;  // the list header, then the commands (+8 is the cursor: at the end)
-    uint32_t count = ld<uint32_t>(proc + 0x1c), samples = ld<uint32_t>(proc + 0x20), rate = ld<uint32_t>(proc + 0x28);
+    uint32_t count = ld<uint32_t>(proc + 0x1c), samples = ld<uint32_t>(proc + 0x20), rate = ld<uint32_t>(proc + 0x24);  // +0x28 is the mix buffer pointer
     uint32_t frames = rate == 48000 ? samples : kFrame;  // other rates: the upsampler's 48 kHz buffers
     bool downmixed = false;
     const int out_ch = g_device_channels.load(std::memory_order_relaxed);
@@ -306,6 +315,7 @@ void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListP
     for (uint32_t i = 0; i < count && ld<uint32_t>(cmd) == 0xcafebabe; i++, cmd += ld<int16_t>(cmd + 6)) {
         if (!ld<uint8_t>(cmd + 4)) continue;
         uint8_t id = ld<uint8_t>(cmd + 5);
+        if (trace_audio && id < 32) audio_trace.commands |= 1u << id;
         if (id == kCmdDownMix6chTo2ch) downmixed = true;
         if (id != kCmdDeviceSink) continue;
         uint64_t buffers = ld<uint64_t>(cmd + 0x128);
@@ -321,6 +331,14 @@ void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListP
         auto ch = [&](uint32_t k) {
             return reinterpret_cast<const int32_t*>(buffers + uint64_t(ld<int16_t>(cmd + 0x134 + 2 * k)) * frames * 4);
         };
+        if (trace_audio) {
+            ++audio_trace.sinks;
+            for (unsigned k = 0; k < std::min(inputs, 6u); ++k) {
+                const auto* src = ch(k);
+                if (std::any_of(src, src + kFrame, [](int32_t s) { return s != 0; }))
+                    audio_trace.nonzero |= 1u << k;
+            }
+        }
         const int32_t* l = ch(0);
         const int32_t* r = inputs > 1 ? ch(1) : l;
         std::lock_guard lk(g_render.lock);
@@ -382,6 +400,43 @@ std::mutex g_pace_lock;
 std::condition_variable g_pace_cv;
 uint64_t g_renders = 0, g_renders_at_update = ~0ull;
 
+// Both supported Super3D versions use the same SDK. Luigi Bros. can reuse an
+// inactive ADPCM slot for its mono PCM16 ring without marking the voice new.
+// The SDK then keeps the old decoder cursor and rejects the empty ADPCM
+// parameter mapping. Let UpdateVoices perform its normal full reset once.
+constexpr const char* kUpdateVoices =
+    "_ZN2nn5audio6server11InfoUpdater12UpdateVoicesERNS1_12VoiceContextEPNS1_14MemoryPoolInfoEi";
+void UpdateVoices(CPU& c) {
+    static const auto real = find_symbol(kUpdateVoices);
+    static const bool known_layout = real == sdk_base() + 0x63ad0 &&
+        ld<uint32_t>(real + 0xec) == 0x52802e18;  // mov w24, #0x170 (input stride)
+    if (!known_layout) return call(c, real);
+
+    const auto inputs = ld<uint64_t>(c.x[0]), context = c.x[1];
+    const auto voices = ld<uint64_t>(context + 8);
+    const auto count = ld<uint32_t>(context + 0x28);
+    uint64_t patched = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto in = inputs + 0x170ull * i;
+        if (ld<uint8_t>(in + 9) != 1 || ld<uint8_t>(in + 8) || ld<uint8_t>(in + 11) != 2 ||
+            ld<uint32_t>(in + 12) != 32000 || ld<uint32_t>(in + 24) != 1 ||
+            ld<uint64_t>(in + 0x48) || ld<uint64_t>(in + 0x50) ||
+            !ld<uint64_t>(in + 0x60) || ld<uint64_t>(in + 0x68) != 16384 ||
+            !ld<uint8_t>(in + 0x78)) continue;
+        const auto id = ld<uint32_t>(in);
+        if (id >= count) continue;
+        const auto voice = voices + 0x220ull * id;
+        if (ld<uint8_t>(voice) && ld<uint8_t>(voice + 3) == 2 &&
+            ld<uint64_t>(voice + 0x78) == ld<uint64_t>(in + 0x60)) continue;
+        if (trace_audio) log("audio87: initializing Luigi Bros. PCM voice %u", id);
+        patched = in + 8;
+        st<uint8_t>(patched, 1);
+        break;
+    }
+    call(c, real);
+    if (patched) st<uint8_t>(patched, 0);
+}
+
 void AudioRenderSystemUpdate(CPU& c) {
     static uint64_t real = find_symbol("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm");
     {
@@ -399,6 +454,7 @@ void AudioRenderSystemUpdate(CPU& c) {
     // before this update and ended after it no longer passes for one that used it (the limiter crash, DEBUG-2 #74).
     std::lock_guard pk(g_pace_lock);
     g_renders_at_update = g_renders;
+    if (trace_audio) audio_updates.fetch_add(1, std::memory_order_relaxed);
 }
 
 void CommandListProcessorProcess(CPU& c) {
@@ -443,6 +499,10 @@ void render_submit() {
         any |= v != 0;
     }
     o.silent += !any;
+    if (trace_audio) {
+        ++audio_trace.mixed;
+        audio_trace.audible += any;
+    }
     if (dump_path && o.dump.size() < size_t(48000 * ch * 10) && (any || !o.dump.empty())) {
         o.dump.insert(o.dump.end(), pcm, pcm + count);
         if (o.dump.size() >= size_t(48000 * ch * 10)) write_wav(dump_path, o.dump, ch);
@@ -456,10 +516,15 @@ void render_submit() {
     if (!device) return;
     uint32_t queued = plat::audio_queued();
     if (queued + o.held.size() >= kMaxQueued || o.free.empty()) {  // the device fell behind: keep latency bounded
+        if (trace_audio) ++audio_trace.dropped;
         o.dropped++;
         return;
     }
-    if (queued == 0 && !o.priming) o.priming = true, o.underruns++;
+    if (queued == 0 && !o.priming) {
+        if (trace_audio) ++audio_trace.underruns;
+        o.priming = true;
+        ++o.underruns;
+    }
     int k = o.free.back();
     o.free.pop_back();
     const size_t bytes = size_t(count) * sizeof(int16_t);
@@ -512,7 +577,17 @@ void audio_render_thread(CPU& c) {
         }
         busy_ns += plat::monotonic_ns() - t0;
         render_submit();
-        if (++frames % 2000 == 0)
+        ++frames;
+        if (trace_audio && frames % 200 == 0) {
+            const auto& t = audio_trace;
+            log("audio87: frame=%llu updates=%u command_mask=0x%x sinks=%u channels=0x%x mixed=%u audible=%u "
+                "dropped=%u underruns=%u queue=%u rc=%llx",
+                (unsigned long long)frames, audio_updates.exchange(0), t.commands, t.sinks, t.nonzero,
+                t.mixed, t.audible, t.dropped, t.underruns, device_open() ? plat::audio_queued() : 0,
+                (unsigned long long)last_rc);
+            audio_trace = {};
+        }
+        if (frames % 2000 == 0)
             log("audio: %llu frames rendered, %.1f us each, last result %llx", (unsigned long long)frames,
                 double(busy_ns) / 1000.0 / 2000.0, (unsigned long long)last_rc), busy_ns = 0;
         signal_event(*g_audio_frame);
@@ -647,6 +722,7 @@ NX_HLE("_ZN2nn5audio11OpenAudioInEPNS0_7AudioInEPKcRKNS0_16AudioInParameterE", a
 NX_HLE("_ZN2nn5audio26InitializeAudioInParameterEPNS0_16AudioInParameterE", zero);
 NX_HLE("_ZN2nn5audio32CreateAudioRendererManagerByHipcEv", CreateAudioRendererManagerByHipc);
 NX_HLE("_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleEPNS_2os11SystemEventERKNS0_22AudioRendererParameterEPvm", OpenAudioRenderer);
+NX_HLE(kUpdateVoices, UpdateVoices);
 NX_HLE("__audio_render_thread", audio_render_thread);
 NX_HLE("_ZN2nn5audio3dsp20CommandListProcessor7ProcessEv", CommandListProcessorProcess);
 NX_HLE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", AudioRenderSystemUpdate);
