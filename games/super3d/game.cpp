@@ -1524,6 +1524,61 @@ bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
     return true;
 }
 
+// The pickup routine is called directly in existing game libraries. Its actor
+// callback and the course-state getter both use virtual dispatch. Observe the
+// getter only inside that callback, then undo the newly checkpointed bit.
+// Leave the live mask, previous runs, checkpoint copies and course saves alone.
+namespace green_stars {
+Fn actor_original = nullptr, getter_original = nullptr;
+struct Pickup {
+    uint64_t stored = 0;
+    uint32_t previous = 0, bit = 0;
+};
+thread_local Pickup* pending = nullptr;
+
+void getter(CPU& c) {
+    const auto lr = c.x[30];
+    getter_original(c);
+    if (!pending || lr != g_main_base + (g_off == &kOffsets122 ? 0x4164f0 : 0x410af0) || !c.x[0]) return;
+    const auto id = uint32_t(c.x[19]); // pickup wrapper saves w1 in w19 across the getter
+    const auto state = c.x[0];
+    const auto stored = ld<uint64_t>(state + 0x60);
+    if (id >= 32 || !stored || stored == ld<uint64_t>(state + 0x58)) return;
+    *pending = {stored, ld<uint32_t>(stored), 1u << id};
+}
+
+void actor(CPU& c) {
+    if (!overlay::cheat_wiiu_green_stars()) return actor_original(c);
+    Pickup pickup;
+    struct Scope {
+        Pickup* outer = pending;
+        ~Scope() { pending = outer; }
+    } scope;
+    pending = &pickup;
+    actor_original(c);
+    if (pickup.stored && !(pickup.previous & pickup.bit)) {
+        const auto mask = ld<uint32_t>(pickup.stored);
+        if (mask & pickup.bit) {
+            st<uint32_t>(pickup.stored, mask & ~pickup.bit);
+            log("sm3dw: Wii U green stars deferred bit=%08x checkpoint=%08x", pickup.bit, mask & ~pickup.bit);
+        }
+    }
+}
+
+void install(const LoadedModule* lm) {
+    const bool updated = g_off == &kOffsets122;
+    const auto callback = updated ? 0x256f90u : 0x2541a0u;
+    const auto accessor = updated ? 0x412e10u : 0x40d410u;
+    if (ld<uint32_t>(g_main_base + callback) != 0xa9bd57f6u ||
+        ld<uint32_t>(g_main_base + accessor) != 0xf9406c00u ||
+        !install_hook(lm, accessor, getter, getter_original) ||
+        !install_hook(lm, callback, actor, actor_original))
+        log("sm3dw: Wii U green stars hooks unavailable");
+    else
+        log("sm3dw: Wii U green stars hooks installed");
+}
+}  // namespace green_stars
+
 void noop_ret_122(CPU&) {}
 
 void vsnprintf_putc_122(CPU& c) {
@@ -1824,6 +1879,7 @@ void install_high_fps_hooks() {
     g_off = (main_info->text_size == 0x9c4a90 && main_info->ro_size == 0x8a2e84) ? &kOffsets122 : &kOffsets100;
     overlay::set_game_version(g_off->version);
     g_main_base = lm->base;
+    green_stars::install(lm);
     g_fn_clear_graphics = lm->table[g_off->live_actor_kit_clear_graphics / 4];
     g_fn_update_graphics = lm->table[g_off->live_actor_kit_update_graphics / 4];
     g_fn_clear_graphics = lm->table[g_off->live_actor_kit_clear_graphics / 4];

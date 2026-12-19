@@ -102,6 +102,7 @@ struct Settings {
     bool cheat_invincibility = false;    // prevent taking damage from enemies and hazards
     bool cheat_disable_dof = false;  // skip depth-of-field composite pass
     bool cheat_disable_bloom = false;  // suppress the bloom mask
+    bool cheat_wiiu_green_stars = false;  // confirm green stars at checkpoints
     int vsync = 1;             // 0 On (FIFO), 1 Fast (MAILBOX, else IMMEDIATE: the default), 2 Adaptive (FIFO_RELAXED), 3 Off
     bool low_latency = false;
     int early_submit = 0;      // 0 auto, 1 enabled, 2 disabled

@@ -2,9 +2,10 @@
 // (pc_menu_win.cpp), whose language settings it shares. The layout follows Savage Wind's in-game
 // Settings window (github.com/Revivedx/SavageWindRecomp, runtime/ui/menu.mm menu_render and tabs_body, MIT): a title
 // with a close X, tabs, and two-pane pages of option rows with the selected row's description on the right
-// (option_rows.cpp). Descriptions are English for now.
+// (option_rows.cpp). Descriptions follow the selected menu language.
 #include <algorithm>
 #include "overlay/bloom_text.h"
+#include "overlay/green_star_text.h"
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -117,6 +118,62 @@ constexpr const char* kGameLanguageNames[] = {
     "Nederlands", "Русский", "Simplified Chinese", "Traditional Chinese",
     "Português", "Español (Latinoamérica)", "Français (Canada)", "English (UK)", "Thai", "Polski",
 };
+struct VideoOptions {
+    const char* vsync[4];
+    const char* game_default;
+    const char* bilinear;
+};
+constexpr VideoOptions kVideoOptions[13] = {
+    {{"On", "Fast", "Adaptive", "Off"}, "Game default", "Bilinear"},
+    {{"Attivo", "Veloce", "Adattivo", "Disattivato"}, "Predefinito del gioco", "Bilineare"},
+    {{"Ein", "Schnell", "Adaptiv", "Aus"}, "Spielstandard", "Bilinear"},
+    {{"Activée", "Rapide", "Adaptative", "Désactivée"}, "Par défaut", "Bilinéaire"},
+    {{"Activada", "Rápida", "Adaptativa", "Desactivada"}, "Por defecto", "Bilineal"},
+    {{"켬", "고속", "적응형", "끔"}, "게임 기본값", "쌍선형"},
+    {{"オン", "高速", "適応型", "オフ"}, "ゲームの既定値", "バイリニア"},
+    {{"تشغيل", "سريع", "تكيفي", "إيقاف"}, "إعداد اللعبة الافتراضي", "ثنائي الخطية"},
+    {{"Вкл.", "Быстрая", "Адаптивная", "Выкл."}, "Как в игре", "Билинейная"},
+    {{"Açık", "Hızlı", "Uyarlanabilir", "Kapalı"}, "Oyun varsayılanı", "Çift doğrusal"},
+    {{"Aan", "Snel", "Adaptief", "Uit"}, "Spelstandaard", "Bilineair"},
+    {{"开启", "快速", "自适应", "关闭"}, "游戏默认", "双线性"},
+    {{"開啟", "快速", "自適應", "關閉"}, "遊戲預設", "雙線性"},
+};
+
+struct MouseOptions {
+    const char* left;
+    const char* right;
+    const char* help;
+    const char* actions[12];
+};
+constexpr MouseOptions kMouseOptions[13] = {
+    {"Left click", "Right click", "Action when using the mouse to move the camera.",
+     {kVideoOptions[0].vsync[3], "Tap", "Drop item (D-Up)", "Jump (B)", "Dash / Action (hold Y)", "Crouch / Dive (ZL)", "Center camera (L)", "Use / Confirm (A)", "Roll / Spin (X)", "Ground pound (ZR)", "Previous item (D-Left)", "Next item (D-Right)"}},
+    {"Clic sinistro", "Clic destro", "Azione del pulsante quando controlli la visuale con il mouse.",
+     {kVideoOptions[1].vsync[3], "Tocco", "Lascia oggetto (D-Up)", "Salta (B)", "Scatto / Azione (tieni premuto Y)", "Accovacciati / Tuffati (ZL)", "Centra visuale (L)", "Usa / Conferma (A)", "Capriola / Giravolta (X)", "Schianto a terra (ZR)", "Oggetto precedente (D-Left)", "Oggetto successivo (D-Right)"}},
+    {"Linksklick", "Rechtsklick", "Aktion bei aktiver Maussteuerung der Kamera.",
+     {kVideoOptions[2].vsync[3], "Tippen", "Item ablegen (D-Up)", "Springen (B)", "Sprint / Aktion (Y halten)", "Ducken / Hechtsprung (ZL)", "Kamera zentrieren (L)", "Benutzen / Bestätigen (A)", "Rollen / Drehen (X)", "Stampfattacke (ZR)", "Vorheriges Item (D-Left)", "Nächstes Item (D-Right)"}},
+    {"Clic gauche", "Clic droit", "Action du bouton quand la souris contrôle la caméra.",
+     {kVideoOptions[3].vsync[3], "Toucher", "Lâcher un objet (D-Up)", "Sauter (B)", "Courir / Action (maintenir Y)", "Se baisser / Plonger (ZL)", "Recentrer la caméra (L)", "Utiliser / Confirmer (A)", "Rouler / Tourner (X)", "Charge au sol (ZR)", "Objet précédent (D-Left)", "Objet suivant (D-Right)"}},
+    {"Clic izquierdo", "Clic derecho", "Acción del botón al controlar la cámara con el ratón.",
+     {kVideoOptions[4].vsync[3], "Tocar", "Soltar objeto (D-Up)", "Saltar (B)", "Correr / Acción (mantén Y)", "Agacharse / Lanzarse (ZL)", "Centrar cámara (L)", "Usar / Confirmar (A)", "Rodar / Girar (X)", "Salto bomba (ZR)", "Objeto anterior (D-Left)", "Objeto siguiente (D-Right)"}},
+    {"왼쪽 클릭", "오른쪽 클릭", "마우스로 카메라를 조작할 때의 버튼 동작입니다.",
+     {kVideoOptions[5].vsync[3], "터치", "아이템 놓기 (D-Up)", "점프 (B)", "대시 / 액션 (Y 길게 누르기)", "웅크리기 / 다이빙 (ZL)", "카메라 중앙 정렬 (L)", "사용 / 확인 (A)", "구르기 / 회전 (X)", "엉덩이 찍기 (ZR)", "이전 아이템 (D-Left)", "다음 아이템 (D-Right)"}},
+    {"左クリック", "右クリック", "マウスでカメラを操作するときのボタンの動作です。",
+     {kVideoOptions[6].vsync[3], "タッチ", "アイテムを落とす (D-Up)", "ジャンプ (B)", "ダッシュ / アクション（Y長押し）", "しゃがむ / 飛び込む (ZL)", "カメラを戻す (L)", "使う / 決定 (A)", "転がる / 回転 (X)", "ヒップドロップ (ZR)", "前のアイテム (D-Left)", "次のアイテム (D-Right)"}},
+    {"النقر الأيسر", "النقر الأيمن", "وظيفة الزر عند التحكم بالكاميرا باستخدام الفأرة.",
+     {kVideoOptions[7].vsync[3], "لمس", "إسقاط العنصر (D-Up)", "قفز (B)", "ركض / إجراء (اضغط مطولًا على Y)", "انحناء / غوص (ZL)", "توسيط الكاميرا (L)", "استخدام / تأكيد (A)", "تدحرج / دوران (X)", "ضربة أرضية (ZR)", "العنصر السابق (D-Left)", "العنصر التالي (D-Right)"}},
+    {"Левая кнопка мыши", "Правая кнопка мыши", "Действие кнопки при управлении камерой мышью.",
+     {kVideoOptions[8].vsync[3], "Касание", "Бросить предмет (D-Up)", "Прыжок (B)", "Бег / Действие (удерживать Y)", "Присесть / Нырнуть (ZL)", "Центрировать камеру (L)", "Использовать / Выбрать (A)", "Кувырок / Вращение (X)", "Удар об землю (ZR)", "Предыдущий предмет (D-Left)", "Следующий предмет (D-Right)"}},
+    {"Sol tık", "Sağ tık", "Kamera fareyle kontrol edilirken düğmenin işlevi.",
+     {kVideoOptions[9].vsync[3], "Dokun", "Eşyayı bırak (D-Up)", "Zıpla (B)", "Koş / Eylem (Y basılı)", "Çömel / Dal (ZL)", "Kamerayı ortala (L)", "Kullan / Onayla (A)", "Yuvarlan / Dön (X)", "Yere vur (ZR)", "Önceki eşya (D-Left)", "Sonraki eşya (D-Right)"}},
+    {"Linkermuisknop", "Rechtermuisknop", "Actie van deze knop bij camerabesturing met de muis.",
+     {kVideoOptions[10].vsync[3], "Tikken", "Voorwerp laten vallen (D-Up)", "Springen (B)", "Rennen / Actie (Y ingedrukt)", "Bukken / Duiken (ZL)", "Camera centreren (L)", "Gebruiken / Bevestigen (A)", "Rollen / Draaien (X)", "Grondstamp (ZR)", "Vorig voorwerp (D-Left)", "Volgend voorwerp (D-Right)"}},
+    {"鼠标左键", "鼠标右键", "用鼠标控制视角时的按键动作。",
+     {kVideoOptions[11].vsync[3], "触摸", "丢下道具 (D-Up)", "跳跃 (B)", "冲刺 / 动作（按住 Y）", "蹲下 / 飞扑 (ZL)", "视角居中 (L)", "使用 / 确认 (A)", "翻滚 / 旋转 (X)", "臀部撞地 (ZR)", "上一个道具 (D-Left)", "下一个道具 (D-Right)"}},
+    {"滑鼠左鍵", "滑鼠右鍵", "用滑鼠控制視角時的按鍵動作。",
+     {kVideoOptions[12].vsync[3], "觸摸", "丟下道具 (D-Up)", "跳躍 (B)", "衝刺 / 動作（按住 Y）", "蹲下 / 飛撲 (ZL)", "視角置中 (L)", "使用 / 確認 (A)", "翻滾 / 旋轉 (X)", "臀部撞地 (ZR)", "上一個道具 (D-Left)", "下一個道具 (D-Right)"}},
+};
+
 constexpr int kInternalOrder[10] = {0, 9, 8, 7, 1, 2, 3, 4, 5, 6};
 constexpr const char* kInternal[13][10] = {
     {"Original / Dynamic", "640 x 360", "854 x 480", "960 x 540", "1280 x 720", "1600 x 900", "1920 x 1080", "2560 x 1440", "3840 x 2160", "Native (screen)"},
@@ -1242,7 +1299,7 @@ void video(MenuContext& c, const Labels& l) {
     if (rows::choice(l.internal_resolution, &internal_ui, internal_opts, 10, 0,
                      translated_desc(desc::internal, lang)))
         s.internal_resolution = kInternalOrder[internal_ui], settings_changed(true), ui::notify(l.restart_note);
-    const char* upscalers[] = {"Bilinear", "FSR 1", "Mitchell-Netravali"};
+    const char* upscalers[] = {kVideoOptions[lang].bilinear, "FSR 1", "Mitchell-Netravali"};
     if (rows::choice(kCommon[lang][3], &s.upscaler, upscalers, 3, kDefaults.upscaler, translated_desc(desc::upscaler, lang))) settings_changed(true);
     rows::indent(1);
     if (s.upscaler != 1) rows::disable_next();
@@ -1250,10 +1307,10 @@ void video(MenuContext& c, const Labels& l) {
     if (rows::integer(kCommon[lang][4], &sharp, 0, 200, 5, 200 - kDefaults.fsr_sharpness, "%d%%", translated_desc(desc::sharpness, lang)))
         s.fsr_sharpness = 200 - sharp, settings_changed(true);
     rows::indent(-1);
-    const char* aa[] = {"Off", "FXAA", "SMAA"};
+    const char* aa[] = {kVideoOptions[lang].vsync[3], "FXAA", "SMAA"};
     if (rows::choice(kCommon[lang][5], &s.antialiasing, aa, 3, kDefaults.antialiasing, translated_desc(desc::antialiasing, lang)))
         settings_changed(true);
-    const char* af_names[] = {"Game default", "2x", "4x", "8x", "16x"};
+    const char* af_names[] = {kVideoOptions[lang].game_default, "2x", "4x", "8x", "16x"};
     const int af_levels[] = {0, 2, 4, 8, 16};
     int af = 0;
     for (int i = 0; i < 5; ++i)
@@ -1290,7 +1347,7 @@ void video(MenuContext& c, const Labels& l) {
     hdr_rows(s, lang);
 #endif
     rows::section(kCommon[lang][2]);
-    const char* vsync_names[] = {"On", "Fast", "Adaptive", "Off"};
+    const auto& vsync_names = kVideoOptions[lang].vsync;
     if (rows::choice(kCommon[lang][7], &s.vsync, vsync_names, 4, kDefaults.vsync, translated_desc(desc::vsync, lang))) settings_changed(true);
     const char* caps[] = {"30 fps", "60 fps", "72 fps", "80 fps", "90 fps", "120 fps", "144 fps", "240 fps"};
     constexpr int cap_values[] = {30, 60, 72, 80, 90, 120, 144, 240};
@@ -1652,26 +1709,10 @@ void controls(MenuContext& c, const Labels& l) {
     if (rows::integer(cam[2], &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%", cam[3]))
         settings_changed(true);
     {
-        static const char* const kMouseActionsEn[12] = {
-            "Off", "Action (Tap)", "Drop Item (D-Up)", "Jump (B)", "Dash / Action (Hold Y)",
-            "Crouch / Dive (ZL)", "Center Camera (L)", "Use / Confirm (A)", "Roll / Spin (X)",
-            "Ground Pound (ZR)", "Item Bar Left (D-Left)", "Item Bar Right (D-Right)",
-        };
-        static const char* const kMouseActionsIt[12] = {
-            "Disattivato", "Azione (Tocco)", "Lascia oggetto (Su)", "Salta (B)", "Scatto / Azione (Y)",
-            "Accovacciati (ZL)", "Centra visuale (L)", "Conferma (A)", "Capriola (X)",
-            "Schianto (ZR)", "Oggetti sinistra", "Oggetti destra",
-        };
-        const char* const* opts = (lang == 1) ? kMouseActionsIt : kMouseActionsEn;
-        const char* l_lbl = (lang == 1) ? "Click sinistro mouse" : "Mouse left click";
-        const char* l_dsc = (lang == 1) ? "Azione assegnata al tasto sinistro quando la telecamera mouse è attiva."
-                                        : "Action bound to left click while Mouse camera is active.";
-        const char* r_lbl = (lang == 1) ? "Click destro mouse" : "Mouse right click";
-        const char* r_dsc = (lang == 1) ? "Azione assegnata al tasto destro quando la telecamera mouse è attiva."
-                                        : "Action bound to right click while Mouse camera is active.";
-        if (rows::choice(l_lbl, &s.mouse_left_action, opts, 12, kDefaults.mouse_left_action, l_dsc))
+        const auto& mouse = kMouseOptions[lang];
+        if (rows::choice(mouse.left, &s.mouse_left_action, mouse.actions, 12, kDefaults.mouse_left_action, mouse.help))
             settings_changed(true);
-        if (rows::choice(r_lbl, &s.mouse_right_action, opts, 12, kDefaults.mouse_right_action, r_dsc))
+        if (rows::choice(mouse.right, &s.mouse_right_action, mouse.actions, 12, kDefaults.mouse_right_action, mouse.help))
             settings_changed(true);
     }
 #endif
@@ -2752,150 +2793,151 @@ void debug_tab(MenuContext& c) {
     rows::end();
 }
 
+struct CheatsLabels {
+    const char* sec_cheats;
+    const char* inf_time_label;
+    const char* inf_time_desc;
+    const char* lives_999_label;
+    const char* lives_999_desc;
+    const char* max_green_stars_label;
+    const char* max_green_stars_desc;
+    const char* invincibility_label;
+    const char* invincibility_desc;
+};
+static constexpr CheatsLabels kCheatsLabels[13] = {
+    // 0: English
+    {"Cheats",
+     "Inf time",
+     "Freezes the level timer so time never runs out.",
+     "999 lives",
+     "Locks player lives at 999 and prevents losing lives.",
+     "Max green stars",
+     "Grants the maximum number of Green Stars allowed by the game (380).",
+     "Invincibility",
+     "Prevents taking damage from enemies and hazards."},
+    // 1: Italiano
+    {"Trucchi",
+     "Tempo infinito",
+     "Blocca il timer del livello in modo che il tempo non scada mai.",
+     "999 vite",
+     "Imposta le vite a 999 ed evita di perderle quando muori.",
+     "Stelle verdi max",
+     "Concede il numero massimo di Stelle Verdi consentito dal gioco (380).",
+     "Invincibilità",
+     "Impedisce di subire danni da nemici e pericoli."},
+    // 2: Deutsch
+    {"Cheats",
+     "Unendliche Zeit",
+     "Friert den Level-Timer ein, sodass die Zeit nie abläuft.",
+     "999 Leben",
+     "Legt die Leben auf 999 fest und verhindert den Verlust von Leben.",
+     "Max. Grüne Sterne",
+     "Gewährt die maximal im Spiel erlaubte Anzahl Grüner Sterne (380).",
+     "Unverwundbarkeit",
+     "Verhindert Schaden durch Gegner und Gefahren."},
+    // 3: Français
+    {"Codes",
+     "Temps infini",
+     "Fige le chronomètre du niveau afin que le temps ne s'écoule jamais.",
+     "999 vies",
+     "Verrouille les vies du joueur à 999 et empêche d'en perdre.",
+     "Étoiles vertes max",
+     "Accorde le nombre maximal d'Étoiles vertes autorisé par le jeu (380).",
+     "Invincibilité",
+     "Empêche de subir des dégâts des ennemis et dangers."},
+    // 4: Español
+    {"Trucos",
+     "Tiempo infinito",
+     "Congela el temporizador del nivel para que el tiempo nunca se agote.",
+     "999 vidas",
+     "Fija las vidas del jugador en 999 y evita perder vidas.",
+     "Estrellas verdes máx.",
+     "Otorga el número máximo de Estrellas Verdes permitido por el juego (380).",
+     "Invencibilidad",
+     "Evita recibir daño de enemigos y peligros."},
+    // 5: 한국어
+    {"치트",
+     "무한 시간",
+     "스테이지 타이머를 멈춰 시간이 줄어들지 않게 합니다.",
+     "목숨 999개",
+     "플레이어 목숨을 999개로 고정하고 줄어들지 않게 합니다.",
+     "그린스타 최대",
+     "게임에서 허용하는 최대 그린스타 개수(380개)를 부여합니다.",
+     "무적",
+     "적과 위험 요소로부터 피해를 입지 않습니다."},
+    // 6: 日本語
+    {"チート",
+     "時間無限",
+     "コースのタイマーを止めて時間切れにならないようにします。",
+     "残機999",
+     "プレイヤーの残機を999に固定し、減らないようにします。",
+     "グリーンスター最大",
+     "ゲーム内で獲得可能な最大数（380個）のグリーンスターを付与します。",
+     "無敵",
+     "敵や仕掛けからダメージを受けなくなります。"},
+    // 7: العربية
+    {"رموز الغش",
+     "وقت لا نهائي",
+     "يجمّد مؤقت المرحلة حتى لا ينفد الوقت أبداً.",
+     "999 حياة",
+     "يثبّت عدد أرواح اللاعب عند 999 ويمنع فقدانها.",
+     "أقصى عدد للنجوم الخضراء",
+     "يمنحك الحد الأقصى من النجوم الخضراء المسموح به في اللعبة (380).",
+     "عدم التأثر بالضرر",
+     "يمنع تلقي الضرر من الأعداء والمخاطر."},
+    // 8: Русский
+    {"Читы",
+     "Бесконечное время",
+     "Замораживает таймер уровня, чтобы время никогда не заканчивалось.",
+     "999 жизней",
+     "Фиксирует количество жизней на 999 и не даёт их терять.",
+     "Макс. зелёных звёзд",
+     "Даёт максимальное количество зелёных звёзд в игре (380).",
+     "Неуязвимость",
+     "Защищает от получения урона от врагов и ловушек."},
+    // 9: Türkçe
+    {"Hileler",
+     "Sınırsız süre",
+     "Sürenin hiç bitmemesi için bölüm zamanlayıcısını dondurur.",
+     "999 can",
+     "Oyuncu canını 999'a sabitler ve can kaybetmeyi önler.",
+     "Maks. Yeşil Yıldız",
+     "Oyunun izin verdiği maksimum Yeşil Yıldız sayısını (380) verir.",
+     "Yenilmezlik",
+     "Düşmanlardan ve tehlikelerden hasar almayı önler."},
+    // 10: Nederlands
+    {"Cheats",
+     "Oneindige tijd",
+     "Bevriest de leveltimer zodat de tijd nooit opraakt.",
+     "999 levens",
+     "Zet de levens op 999 en voorkomt dat je levens verliest.",
+     "Max. groene sterren",
+     "Geeft het maximaal toegestane aantal Groene Sterren in de game (380).",
+     "Onkwetsbaarheid",
+     "Voorkomt dat je schade oploopt door vijanden en gevaren."},
+    // 11: 简体中文
+    {"作弊",
+     "无限时间",
+     "冻结关卡计时器，使时间永不耗尽。",
+     "999 条生命",
+     "将玩家生命锁定为 999 且不会减少。",
+     "最大绿色星星",
+     "获得游戏允许的最大绿色星星数量（380 颗）。",
+     "无敌",
+     "防止受到敌人和陷阱的伤害。"},
+    // 12: 繁體中文
+    {"作弊",
+     "無限時間",
+     "凍結關卡計時器，使時間永不耗盡。",
+     "999 條生命",
+     "將玩家生命鎖定為 999 且不會減少。",
+     "最大綠色星星",
+     "獲得遊戲允許的最大綠色星星數量（380 顆）。",
+     "無敵",
+     "防止受到敵人和陷阱的傷害。"},
+};
+
 void cheats_tab(MenuContext& c) {
-    struct CheatsLabels {
-        const char* sec_cheats;
-        const char* inf_time_label;
-        const char* inf_time_desc;
-        const char* lives_999_label;
-        const char* lives_999_desc;
-        const char* max_green_stars_label;
-        const char* max_green_stars_desc;
-        const char* invincibility_label;
-        const char* invincibility_desc;
-    };
-    static constexpr CheatsLabels kCheatsLabels[13] = {
-        // 0: English
-        {"Cheats",
-         "Inf time",
-         "Freezes the level timer so time never runs out.",
-         "999 lives",
-         "Locks player lives at 999 and prevents losing lives.",
-         "Max green stars",
-         "Grants the maximum number of Green Stars allowed by the game (380).",
-         "Invincibility",
-         "Prevents taking damage from enemies and hazards."},
-        // 1: Italiano
-        {"Trucchi",
-         "Tempo infinito",
-         "Blocca il timer del livello in modo che il tempo non scada mai.",
-         "999 vite",
-         "Imposta le vite a 999 ed evita di perderle quando muori.",
-         "Stelle verdi max",
-         "Concede il numero massimo di Stelle Verdi consentito dal gioco (380).",
-         "Invincibilità",
-         "Impedisce di subire danni da nemici e pericoli."},
-        // 2: Deutsch
-        {"Cheats",
-         "Unendliche Zeit",
-         "Friert den Level-Timer ein, sodass die Zeit nie abläuft.",
-         "999 Leben",
-         "Legt die Leben auf 999 fest und verhindert den Verlust von Leben.",
-         "Max. Grüne Sterne",
-         "Gewährt die maximal im Spiel erlaubte Anzahl Grüner Sterne (380).",
-         "Unverwundbarkeit",
-         "Verhindert Schaden durch Gegner und Gefahren."},
-        // 3: Français
-        {"Codes",
-         "Temps infini",
-         "Fige le chronomètre du niveau afin que le temps ne s'écoule jamais.",
-         "999 vies",
-         "Verrouille les vies du joueur à 999 et empêche d'en perdre.",
-         "Étoiles vertes max",
-         "Accorde le nombre maximal d'Étoiles vertes autorisé par le jeu (380).",
-         "Invincibilité",
-         "Empêche de subir des dégâts des ennemis et dangers."},
-        // 4: Español
-        {"Trucos",
-         "Tiempo infinito",
-         "Congela el temporizador del nivel para que el tiempo nunca se agote.",
-         "999 vidas",
-         "Fija las vidas del jugador en 999 y evita perder vidas.",
-         "Estrellas verdes máx.",
-         "Otorga el número máximo de Estrellas Verdes permitido por el juego (380).",
-         "Invencibilidad",
-         "Evita recibir daño de enemigos y peligros."},
-        // 5: 한국어
-        {"치트",
-         "무한 시간",
-         "스테이지 타이머를 멈춰 시간이 줄어들지 않게 합니다.",
-         "목숨 999개",
-         "플레이어 목숨을 999개로 고정하고 줄어들지 않게 합니다.",
-         "그린스타 최대",
-         "게임에서 허용하는 최대 그린스타 개수(380개)를 부여합니다.",
-         "무적",
-         "적과 위험 요소로부터 피해를 입지 않습니다."},
-        // 6: 日本語
-        {"チート",
-         "時間無限",
-         "コースのタイマーを止めて時間切れにならないようにします。",
-         "残機999",
-         "プレイヤーの残機を999に固定し、減らないようにします。",
-         "グリーンスター最大",
-         "ゲーム内で獲得可能な最大数（380個）のグリーンスターを付与します。",
-         "無敵",
-         "敵や仕掛けからダメージを受けなくなります。"},
-        // 7: العربية
-        {"رموز الغش",
-         "وقت لا نهائي",
-         "يجمّد مؤقت المرحلة حتى لا ينفد الوقت أبداً.",
-         "999 حياة",
-         "يثبّت عدد أرواح اللاعب عند 999 ويمنع فقدانها.",
-         "أقصى عدد للنجوم الخضراء",
-         "يمنحك الحد الأقصى من النجوم الخضراء المسموح به في اللعبة (380).",
-         "عدم التأثر بالضرر",
-         "يمنع تلقي الضرر من الأعداء والمخاطر."},
-        // 8: Русский
-        {"Читы",
-         "Бесконечное время",
-         "Замораживает таймер уровня, чтобы время никогда не заканчивалось.",
-         "999 жизней",
-         "Фиксирует количество жизней на 999 и не даёт их терять.",
-         "Макс. зелёных звёзд",
-         "Даёт максимальное количество зелёных звёзд в игре (380).",
-         "Неуязвимость",
-         "Защищает от получения урона от врагов и ловушек."},
-        // 9: Türkçe
-        {"Hileler",
-         "Sınırsız süre",
-         "Sürenin hiç bitmemesi için bölüm zamanlayıcısını dondurur.",
-         "999 can",
-         "Oyuncu canını 999'a sabitler ve can kaybetmeyi önler.",
-         "Maks. Yeşil Yıldız",
-         "Oyunun izin verdiği maksimum Yeşil Yıldız sayısını (380) verir.",
-         "Yenilmezlik",
-         "Düşmanlardan ve tehlikelerden hasar almayı önler."},
-        // 10: Nederlands
-        {"Cheats",
-         "Oneindige tijd",
-         "Bevriest de leveltimer zodat de tijd nooit opraakt.",
-         "999 levens",
-         "Zet de levens op 999 en voorkomt dat je levens verliest.",
-         "Max. groene sterren",
-         "Geeft het maximaal toegestane aantal Groene Sterren in de game (380).",
-         "Onkwetsbaarheid",
-         "Voorkomt dat je schade oploopt door vijanden en gevaren."},
-        // 11: 简体中文
-        {"作弊",
-         "无限时间",
-         "冻结关卡计时器，使时间永不耗尽。",
-         "999 条生命",
-         "将玩家生命锁定为 999 且不会减少。",
-         "最大绿色星星",
-         "获得游戏允许的最大绿色星星数量（380 颗）。",
-         "无敌",
-         "防止受到敌人和陷阱的伤害。"},
-        // 12: 繁體中文
-        {"作弊",
-         "無限時間",
-         "凍結關卡計時器，使時間永不耗盡。",
-         "999 條生命",
-         "將玩家生命鎖定為 999 且不會減少。",
-         "最大綠色星星",
-         "獲得遊戲允許的最大綠色星星數量（380 顆）。",
-         "無敵",
-         "防止受到敵人和陷阱的傷害。"},
-    };
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
     const CheatsLabels& cl = kCheatsLabels[lang];
@@ -2912,6 +2954,7 @@ void cheats_tab(MenuContext& c) {
             settings_changed(true);
         }
     };
+    cheat(kGreenStarText[lang].label, s.cheat_wiiu_green_stars, kGreenStarText[lang].help);
     cheat(kBloomText[lang].label, s.cheat_disable_bloom, kBloomText[lang].help);
     cheat(cl.inf_time_label, s.cheat_inf_time, cl.inf_time_desc);
     cheat(cl.lives_999_label, s.cheat_999_lives, cl.lives_999_desc);
@@ -2997,7 +3040,7 @@ void draw_menu(MenuContext& c) {
         "الشبكة", "Сеть", "Ağ", "Netwerk", "网络", "網路",
     };
     const int lang_idx = std::clamp(s.language, 0, 12);
-    const char* cheat_tab_name = (lang_idx == 1) ? "Trucchi" : "Cheats";
+    const char* cheat_tab_name = kCheatsLabels[lang_idx].sec_cheats;
     const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system,
                                 kNetworkTabNames[lang_idx], kDebugLabels[lang_idx].tab, cheat_tab_name};
     int current = -1;

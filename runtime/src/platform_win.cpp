@@ -457,6 +457,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
         o.cheat_max_green_stars = s.cheat_max_green_stars, o.cheat_invincibility = s.cheat_invincibility,
         o.cheat_disable_dof = s.cheat_disable_dof;
         o.cheat_disable_bloom = s.cheat_disable_bloom;
+        o.cheat_wiiu_green_stars = s.cheat_wiiu_green_stars;
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background, o.fullscreen = s.fullscreen;
     o.always_on_top = s.always_on_top, o.metrics_enabled = s.metrics_enabled, o.low_vram_profile = s.low_vram_profile, o.discord_rpc = s.discord_rpc;
@@ -501,6 +502,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
         s.cheat_max_green_stars = o.cheat_max_green_stars, s.cheat_invincibility = o.cheat_invincibility,
         s.cheat_disable_dof = o.cheat_disable_dof;
         s.cheat_disable_bloom = o.cheat_disable_bloom;
+        s.cheat_wiiu_green_stars = o.cheat_wiiu_green_stars;
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background, s.fullscreen = o.fullscreen;
     s.always_on_top = o.always_on_top, s.metrics_enabled = o.metrics_enabled, s.low_vram_profile = o.low_vram_profile, s.discord_rpc = o.discord_rpc;
@@ -668,6 +670,7 @@ static void save_pc_settings() {
          << "\ncheat_invincibility=" << g_pc_settings.cheat_invincibility
          << "\ncheat_disable_dof=" << g_pc_settings.cheat_disable_dof
          << "\ncheat_disable_bloom=" << g_pc_settings.cheat_disable_bloom
+         << "\ncheat_wiiu_green_stars=" << g_pc_settings.cheat_wiiu_green_stars
          << "\ndiscord_rpc=" << g_pc_settings.discord_rpc
          << "\ncontroller_preset=" << g_pc_settings.controller_preset
          << "\nbutton_icons=" << g_pc_settings.button_icons
@@ -793,6 +796,7 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "cheat_invincibility=%d", &value) == 1) state.cheat_invincibility = value != 0;
         else if (std::sscanf(line.c_str(), "cheat_disable_dof=%d", &value) == 1) state.cheat_disable_dof = value != 0;
         else if (std::sscanf(line.c_str(), "cheat_disable_bloom=%d", &value) == 1) state.cheat_disable_bloom = value != 0;
+        else if (std::sscanf(line.c_str(), "cheat_wiiu_green_stars=%d", &value) == 1) state.cheat_wiiu_green_stars = value != 0;
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
         else if (std::sscanf(line.c_str(), "controller_preset=%d", &value) == 1) {

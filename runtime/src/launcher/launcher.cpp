@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include "overlay/bloom_text.h"
+#include "overlay/green_star_text.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -2345,6 +2346,11 @@ void page_cheats() {
     if (locked) rows::disable_next();
     if (rows::toggle(bloom.label, &disable_bloom, false, bloom.help))
         overlay::set_cheat_disable_bloom(disable_bloom);
+    bool wiiu_stars = overlay::cheat_wiiu_green_stars();
+    const auto& stars = overlay::kGreenStarText[lang];
+    if (locked) rows::disable_next();
+    if (rows::toggle(stars.label, &wiiu_stars, false, stars.help))
+        overlay::set_cheat_wiiu_green_stars(wiiu_stars);
     rows::end();
 }
 

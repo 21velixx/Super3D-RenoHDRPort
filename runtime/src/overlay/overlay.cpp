@@ -49,6 +49,7 @@ std::atomic<ScreenFn> g_screen{nullptr};  // a full-window screen under the menu
 bool taking_input() { return g_open || g_screen.load(); }
 std::atomic<bool> g_metrics{false};
 std::atomic<bool> g_disable_bloom{false};
+std::atomic<bool> g_wiiu_green_stars{false};
 std::atomic<int> g_hidden_hud{0};
 std::atomic<int> g_title_quit_button{CtlMinus};
 std::atomic<int> g_input_frames{0};  // frames to run after input while closed (hover/close animations)
@@ -394,6 +395,7 @@ void init(const Host& host, const Settings& s) {
     g_host = host;
     g_pending = s, g_has_pending = true;
     g_disable_bloom = s.cheat_disable_bloom;
+    g_wiiu_green_stars = s.cheat_wiiu_green_stars;
     g_hidden_hud = s.hidden_hud;
     g_metrics = s.metrics_enabled;
     g_title_quit_button = s.title_quit_button;
@@ -405,6 +407,7 @@ void sync(const Settings& s) {
     std::lock_guard lk(g_lock);
     g_pending = s, g_has_pending = true;
     g_disable_bloom = s.cheat_disable_bloom;
+    g_wiiu_green_stars = s.cheat_wiiu_green_stars;
     g_hidden_hud = s.hidden_hud;
     g_metrics = s.metrics_enabled;
     g_title_quit_button = s.title_quit_button;
@@ -414,6 +417,7 @@ void sync(const Settings& s) {
 
 void settings_changed(bool persist) {
     g_disable_bloom = g_settings.cheat_disable_bloom;
+    g_wiiu_green_stars = g_settings.cheat_wiiu_green_stars;
     g_hidden_hud = g_settings.hidden_hud;
     g_metrics = g_settings.metrics_enabled;
     g_title_quit_button = g_settings.title_quit_button;
@@ -479,10 +483,17 @@ void set_cheat_disable_dof(bool on) {
 }
 
 bool cheat_disable_bloom() { return g_disable_bloom.load() && !lan::enabled(); }
+bool cheat_wiiu_green_stars() { return g_wiiu_green_stars.load() && !lan::enabled(); }
 
 void set_cheat_disable_bloom(bool on) {
     if (lan::enabled()) return;
     g_settings.cheat_disable_bloom = on;
+    settings_changed(true);
+}
+
+void set_cheat_wiiu_green_stars(bool on) {
+    if (lan::enabled()) return;
+    g_settings.cheat_wiiu_green_stars = on;
     settings_changed(true);
 }
 
