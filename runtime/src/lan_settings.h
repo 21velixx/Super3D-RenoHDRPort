@@ -32,19 +32,19 @@ struct Labels {
 };
 inline const Labels& labels(int lang) {
     static constexpr Labels text[] = {
-        {"Friend's IPv4", "Local IPv4", "Save", "Disable", "Enter your friend's LAN or Tailscale IPv4. Leave your IP blank for automatic selection. Both players must select Local Wireless Play.", "Saved. Applies on next game start.", "Check both private IP addresses, VPN and write permissions."},
-        {"IPv4 amico", "IPv4 locale", "Salva", "Disattiva", "Inserisci l’IPv4 LAN o Tailscale del tuo amico. Lascia vuoto il tuo IP per la selezione automatica. Nel gioco scegliete entrambi la modalità wireless locale.", "Salvato. Le modifiche si applicano al prossimo avvio.", "Verifica gli IP privati, la VPN e i permessi di scrittura."},
-        {"IPv4 des Freundes", "Lokale IPv4", "Speichern", "Deaktivieren", "LAN- oder Tailscale-IP des Freundes eingeben. Für automatische Auswahl eigene IP leer lassen. Im Spiel lokal drahtlos spielen.", "Gespeichert. Gilt ab dem nächsten Spielstart.", "Private IPs, VPN und Schreibrechte prüfen."},
-        {"IPv4 de l’ami", "IPv4 locale", "Enregistrer", "Désactiver", "Saisissez l’IPv4 LAN ou Tailscale de votre ami. Laissez votre IP vide pour la sélection automatique. Sélectionnez le jeu sans fil local.", "Enregistré pour le prochain démarrage.", "Vérifiez les IP privées, le VPN et les droits d’écriture."},
-        {"IPv4 del amigo", "IPv4 local", "Guardar", "Desactivar", "Introduce la IPv4 LAN o Tailscale de tu amigo. Deja tu IP en blanco para elegirla automáticamente. Seleccionad el juego local inalámbrico.", "Guardado para el próximo inicio.", "Comprueba las IP privadas, la VPN y los permisos de escritura."},
-        {"친구 IPv4", "로컬 IPv4", "저장", "끄기", "친구의 LAN 또는 Tailscale IPv4를 입력하세요. 내 IP를 비워 두면 자동 선택됩니다. 게임에서 로컬 통신을 선택하세요.", "저장했습니다. 다음 실행 시 적용됩니다.", "사설 IP, VPN 및 쓰기 권한을 확인하세요."},
-        {"フレンドのIPv4", "自分のIPv4", "保存", "無効化", "フレンドのLANまたはTailscaleのIPv4を入力してください。自分のIPは空欄で自動選択されます。ゲームではローカル通信を選択してください。", "次回起動時に反映されます。", "プライベートIP、VPN、書き込み権限を確認してください。"},
-        {"IPv4 للصديق", "IPv4 المحلي", "حفظ", "تعطيل", "أدخل عنوان صديقك على LAN أو Tailscale واترك عنوانك فارغًا للاختيار التلقائي. اختارا اللعب اللاسلكي المحلي.", "تم الحفظ للتشغيل القادم.", "تحقق من العناوين الخاصة والشبكة وأذونات الكتابة."},
-        {"IPv4 друга", "Свой IPv4", "Сохранить", "Отключить", "Введите IPv4 друга в LAN или Tailscale. Оставьте свой IP пустым для автовыбора. Выберите локальную беспроводную игру.", "Сохранено до следующего запуска игры.", "Проверьте частные IP, VPN и права записи."},
-        {"Arkadaşın IPv4 adresi", "Yerel IPv4", "Kaydet", "Devre dışı bırak", "Arkadaşının LAN veya Tailscale IPv4 adresini gir. Otomatik seçim için kendi IP adresini boş bırak. Yerel kablosuz oyunu seçin.", "Kaydedildi. Sonraki açılışta uygulanacak.", "Özel IP adreslerini, VPN ve yazma izinlerini kontrol et."},
-        {"IPv4 van vriend", "Lokale IPv4", "Opslaan", "Uitschakelen", "Vul de LAN- of Tailscale-IPv4 van je vriend in. Laat je eigen IP leeg voor automatische selectie. Kies lokaal draadloos spelen.", "Opgeslagen voor de volgende start.", "Controleer privé-IP’s, VPN en schrijfrechten."},
-        {"好友 IPv4", "本机 IPv4", "保存", "禁用", "输入好友的局域网或 Tailscale IPv4。本机地址留空可自动选择。双方在游戏中选择本地无线联机。", "已保存，下次启动游戏时生效。", "请检查私有 IP、VPN 和写入权限。"},
-        {"好友 IPv4", "本機 IPv4", "儲存", "停用", "輸入好友的區域網路或 Tailscale IPv4。本機位址留空可自動選擇。雙方在遊戲中選擇鄰近主機通訊。", "已儲存，下次啟動遊戲時生效。", "請檢查私人 IP、VPN 和寫入權限。"}
+        {"Friends’ IPv4 addresses", "Local IPv4", "Save", "Disable", "On each PC, enter the other PCs’ LAN or Tailscale IPv4 addresses, separated by commas (1 to 3). Leave your own IP blank for automatic selection. Use Local Wireless Play.", "Saved. Applies on next game start.", "Check the private IP addresses, VPN and write permissions."},
+        {"IPv4 degli amici", "IPv4 locale", "Salva", "Disattiva", "Su ogni PC inserisci gli IPv4 LAN o Tailscale degli altri PC (da 1 a 3), separati da virgole. Lascia vuoto il tuo IP per la selezione automatica. Scegli la modalità wireless locale.", "Salvato. Le modifiche si applicano al prossimo avvio.", "Verifica gli IP privati, la VPN e i permessi di scrittura."},
+        {"IPv4-Adressen der Freunde", "Lokale IPv4", "Speichern", "Deaktivieren", "Auf jedem PC die LAN- oder Tailscale-Adressen der anderen PCs eingeben (1 bis 3, durch Kommas getrennt). Eigene IP für automatische Auswahl leer lassen. Lokal drahtlos spielen.", "Gespeichert. Gilt ab dem nächsten Spielstart.", "Private IPs, VPN und Schreibrechte prüfen."},
+        {"IPv4 des amis", "IPv4 locale", "Enregistrer", "Désactiver", "Sur chaque PC, saisissez les IPv4 LAN ou Tailscale des autres PC (1 à 3), séparées par des virgules. Laissez votre IP vide pour la sélection automatique. Jouez en mode sans fil local.", "Enregistré pour le prochain démarrage.", "Vérifiez les IP privées, le VPN et les droits d’écriture."},
+        {"IPv4 de amigos", "IPv4 local", "Guardar", "Desactivar", "En cada PC, introduce las IPv4 LAN o Tailscale de los demás PC (de 1 a 3), separadas por comas. Deja tu IP en blanco para la selección automática. Elige el juego local inalámbrico.", "Guardado para el próximo inicio.", "Comprueba las IP privadas, la VPN y los permisos de escritura."},
+        {"친구 IPv4", "로컬 IPv4", "저장", "끄기", "각 PC에서 다른 PC의 LAN 또는 Tailscale IPv4 주소 1~3개를 쉼표(,)로 구분해 입력하세요. 내 IP를 비워 두면 자동 선택됩니다. 게임에서 로컬 통신을 선택하세요.", "저장했습니다. 다음 실행 시 적용됩니다.", "사설 IP, VPN 및 쓰기 권한을 확인하세요."},
+        {"フレンドのIPv4", "自分のIPv4", "保存", "無効化", "各PCで他のPCのLANまたはTailscaleのIPv4を1～3件、半角コンマ(,)で区切って入力します。自分のIPは空欄で自動選択されます。ローカル通信を選択してください。", "次回起動時に反映されます。", "プライベートIP、VPN、書き込み権限を確認してください。"},
+        {"عناوين IPv4 للأصدقاء", "IPv4 المحلي", "حفظ", "تعطيل", "على كل جهاز أدخل عناوين IPv4 للأجهزة الأخرى عبر LAN أو Tailscale من 1 إلى 3 وافصل بينها بفاصلة (,). اترك عنوانك فارغًا للاختيار التلقائي. اختر اللعب اللاسلكي المحلي.", "تم الحفظ للتشغيل القادم.", "تحقق من العناوين الخاصة والشبكة وأذونات الكتابة."},
+        {"IPv4 друзей", "Свой IPv4", "Сохранить", "Отключить", "На каждом ПК укажите через запятую IPv4 других ПК в LAN или Tailscale (от 1 до 3). Оставьте свой IP пустым для автовыбора. Выберите локальную беспроводную игру.", "Сохранено до следующего запуска игры.", "Проверьте частные IP, VPN и права записи."},
+        {"Arkadaşların IPv4 adresleri", "Yerel IPv4", "Kaydet", "Devre dışı bırak", "Her PC’de diğer PC’lerin LAN veya Tailscale IPv4 adreslerini (1-3) virgülle ayırarak girin. Otomatik seçim için kendi IP adresinizi boş bırakın. Yerel kablosuz oyunu seçin.", "Kaydedildi. Sonraki açılışta uygulanacak.", "Özel IP adreslerini, VPN ve yazma izinlerini kontrol et."},
+        {"IPv4 van vrienden", "Lokale IPv4", "Opslaan", "Uitschakelen", "Vul op elke pc de LAN- of Tailscale-adressen van de andere pc’s in (1 tot 3), gescheiden door komma’s. Laat je eigen IP leeg voor automatische selectie. Kies lokaal draadloos spelen.", "Opgeslagen voor de volgende start.", "Controleer privé-IP’s, VPN en schrijfrechten."},
+        {"好友 IPv4", "本机 IPv4", "保存", "禁用", "在每台电脑上输入其他电脑的局域网或 Tailscale IPv4 地址（1 到 3 个），用英文逗号 (,) 分隔。本机地址留空可自动选择。在游戏中选择本地无线联机。", "已保存，下次启动游戏时生效。", "请检查私有 IP、VPN 和写入权限。"},
+        {"好友 IPv4", "本機 IPv4", "儲存", "停用", "在每台電腦上輸入其他電腦的區域網路或 Tailscale IPv4 位址（1 到 3 個），用英文逗號 (,) 分隔。本機位址留空可自動選擇。在遊戲中選擇鄰近主機通訊。", "已儲存，下次啟動遊戲時生效。", "請檢查私人 IP、VPN 和寫入權限。"}
     };
     return text[lang >= 0 && lang < 13 ? lang : 0];
 }
@@ -52,7 +52,7 @@ inline const Labels& labels(int lang) {
 struct NetworkText { const char *copy, *test, *ready, *timeout, *failed, *different, *waiting; };
 inline const NetworkText& net_text(int lang) {
     static const NetworkText translations[] = {
-        {"Copy my IP","Test connection","Ready","Peer timed out. Check both IPs and UDP 39822.","Cannot open LAN. Check the interface and port.","Different cheats or physics settings. Match them to avoid desync.","Waiting for peer"},
+        {"Copy my IP","Test connection","Ready","Peer timed out. Check all IPs and UDP 39822.","Cannot open LAN. Check the interface and port.","Different cheats or physics settings. Match them to avoid desync.","Waiting for peer"},
         {"Copia il mio IP","Prova connessione","Pronto","Nessuna risposta. Controlla gli IP e la porta UDP 39822.","LAN non disponibile. Controlla interfaccia e porta.","Trucchi o fisica diversi. Allineateli per evitare desincronizzazioni.","In attesa del compagno"},
         {"IP kopieren","Verbindung testen","Bereit","Zeitüberschreitung. IPs und UDP 39822 prüfen.","LAN nicht verfügbar. Schnittstelle und Port prüfen.","Cheats oder Physik unterscheiden sich.","Warten auf Mitspieler"},
         {"Copier mon IP","Tester la connexion","Prêt","Délai dépassé. Vérifiez les IP et UDP 39822.","LAN indisponible. Vérifiez le réseau et le port.","Les codes ou la physique diffèrent.","En attente du joueur"},
@@ -70,7 +70,7 @@ inline const NetworkText& net_text(int lang) {
 }
 inline void settings_panel(int lang, bool reset = false, bool launcher = false) {
     static std::string root;
-    static char local[16]{}, peer[16]{};
+    static char local[16]{}, peer[96]{};
     static int result = 0;
     static std::string resolved, vpn;
     static bool dirty = false;
@@ -88,10 +88,10 @@ inline void settings_panel(int lang, bool reset = false, bool launcher = false) 
     }
     ImGui::TextWrapped("%s", l.help);
     ImGui::Spacing();
-    auto input = [&](const char* label, const char* id, char (&value)[16]) {
+    auto input = [&](const char* label, const char* id, auto& value) {
         ImGui::TextUnformatted(label);
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputText(id, value, sizeof value, ImGuiInputTextFlags_CharsDecimal)) {
+        if (ImGui::InputText(id, value, sizeof value)) {
             result = 0;
             dirty = true;
             resolved.clear();

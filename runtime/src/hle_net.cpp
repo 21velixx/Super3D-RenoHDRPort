@@ -277,8 +277,11 @@ bool guest_to_host_addr(uint64_t addr, uint32_t len, sockaddr_in& out) {
     out.sin_family = AF_INET;
     out.sin_port = ld<uint16_t>(addr + 2);
     out.sin_addr.s_addr = ld<uint32_t>(addr + 4);
-    if (lan::enabled() && out.sin_addr.s_addr == lan::guest_peer_be())
-        out.sin_addr.s_addr = lan::peer_be();
+    if (lan::enabled()) {
+        auto& ip = out.sin_addr.s_addr;
+        if (ip != INADDR_BROADCAST && ip != (lan::guest_local_be() | htonl(255)))
+            ip = lan::to_host_be(ip);
+    }
     return true;
 }
 
@@ -631,7 +634,7 @@ void sock_connect(CPU& c) {
         }
         s = it->second.sock;
     }
-    if (lan::enabled() && sin.sin_addr.s_addr != lan::peer_be()) {net::g_last_errno=13; c.x[0]=uint64_t(-1); return;}
+    if (lan::enabled() && (!sin.sin_addr.s_addr || sin.sin_addr.s_addr == lan::local_be())) {net::g_last_errno=13; c.x[0]=uint64_t(-1); return;}
     const int rc = ::connect(s, reinterpret_cast<const sockaddr*>(&sin), sizeof(sin));
     static int conn_logs = 0;
     if (conn_logs < 64) {
@@ -744,8 +747,7 @@ void sock_getname_impl(CPU& c, bool peer) {
     }
     if (lan::enabled()) {
         auto& ip = sin.sin_addr.s_addr;
-        if (ip == lan::local_be()) ip = lan::guest_local_be();
-        else if (ip == lan::peer_be()) ip = lan::guest_peer_be();
+        ip = lan::to_guest_be(ip);
     }
     if (sa_ptr && len_ptr) {
         const uint32_t avail = ld<uint32_t>(len_ptr);
@@ -966,8 +968,51 @@ void sock_fcntl(CPU& c) {
     c.x[0] = 0;
 }
 
+// Report per-peer UDP activity on socket close without recording packet contents.
+struct LanTrace {
+    struct Direction { long long last = 0, gap = 0; unsigned count = 0; };
+    Direction stats[3][2]{}; // TX, RX per remote PC
+    int fd = -1;
+};
+std::mutex lan_trace_mutex;
+LanTrace lan_trace;
+long long lan_tick() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+void lan_summary(long long now) {
+    for (unsigned i = 0; i < lan::peer_count(); ++i) {
+        const auto& tx = lan_trace.stats[i][0];
+        const auto& rx = lan_trace.stats[i][1];
+        log("lan: UDP close t=%lld peer=%u tx=%u rx=%u age_ms=%lld/%lld max_gap_ms=%lld/%lld",
+            now, unsigned(ntohl(lan::to_guest_be(lan::peer_be(i))) & 255),
+            tx.count, rx.count, tx.count ? now-tx.last : -1, rx.count ? now-rx.last : -1, tx.gap, rx.gap);
+    }
+}
+void lan_packet(int fd, const sockaddr_in& addr, bool rx) {
+    if (!lan::enabled() || ntohs(addr.sin_port) != 12345) return;
+    std::lock_guard lock(lan_trace_mutex);
+    if (fd != lan_trace.fd) return;
+    for (unsigned i = 0; i < lan::peer_count(); ++i) {
+        if (addr.sin_addr.s_addr != lan::peer_be(i)) continue;
+        const auto now = lan_tick();
+        auto& d = lan_trace.stats[i][rx];
+        if (d.count && now - d.last > d.gap) d.gap = now - d.last;
+        ++d.count;
+        d.last = now;
+        break;
+    }
+}
+
 void sock_close(CPU& c) {
     const int fd = int(int32_t(c.x[0]));
+    if (lan::enabled()) {
+        std::lock_guard lock(lan_trace_mutex);
+        if (fd >= 0 && fd == lan_trace.fd) {
+            lan_summary(lan_tick());
+            lan_trace.fd = -1;
+        }
+    }
     static int close_logs = 0;
     if (close_logs < 64) {
         ++close_logs;
@@ -1028,6 +1073,11 @@ void sock_bind(CPU& c) {
     }
     if (lan::enabled()) sin.sin_addr.s_addr = lan::local_be();
     const int brc = ::bind(s, reinterpret_cast<const sockaddr*>(&sin), sizeof(sin));
+    if (brc == 0 && lan::enabled() && ntohs(sin.sin_port) == 12345) {
+        std::lock_guard lock(lan_trace_mutex);
+        lan_trace = {};
+        lan_trace.fd = fd;
+    }
     static int bind_logs = 0;
     if (bind_logs < 10) {
         ++bind_logs;
@@ -1069,8 +1119,26 @@ void sock_sendto(CPU& c) {
         }
         if (lan::enabled()) {
             auto& ip = sin.sin_addr.s_addr;
-            if (ip == INADDR_BROADCAST || ip == (lan::guest_local_be() | htonl(255))) ip = lan::peer_be();
-            if (ip != lan::peer_be()) {
+            if (ip == INADDR_BROADCAST || ip == (lan::guest_local_be() | htonl(255))) {
+                // Send one unicast datagram per configured PC, never a physical broadcast.
+                int delivered = 0;
+                for (unsigned i = 0; i < lan::peer_count(); ++i) {
+                    ip = lan::peer_be(i);
+                    if (::sendto(s, reinterpret_cast<const char*>(buf), int(len), flags & ~net::kNxMsgDontWait,
+                                 reinterpret_cast<const sockaddr*>(&sin), sizeof sin) >= 0) {
+                        ++delivered;
+                        lan_packet(fd, sin, false);
+                    }
+                }
+                if (!delivered) {
+                    c.x[0] = uint64_t(int64_t(net::capture_host_error()));
+                    return;
+                }
+                net::record_op("SendTo", fd, int(len), int(ntohs(sin.sin_port)));
+                c.x[0] = len;
+                return;
+            }
+            if (!ip || ip == lan::local_be()) {
                 static int denied = 0;
                 if (denied++ < 10) log("lan: blocked SendTo ip=%#x port=%u", ntohl(ip), ntohs(sin.sin_port));
                 net::g_last_errno = 13;
@@ -1083,6 +1151,7 @@ void sock_sendto(CPU& c) {
     }
     const int host_flags = (flags & ~net::kNxMsgDontWait);
     const int sent = ::sendto(s, reinterpret_cast<const char*>(buf), int(len), host_flags, sa, salen);
+    if (sent >= 0 && addr_ptr) lan_packet(fd, sin, false);
     static int st_logs = 0;
     static int st_err_logs = 0;
     if (st_logs < 64 || (sent < 0 && st_err_logs < 20)) {
@@ -1136,8 +1205,8 @@ void sock_recvfrom(CPU& c) {
     const int host_flags = (flags & ~net::kNxMsgDontWait) | ((flags & net::kNxMsgDontWait) ? MSG_DONTWAIT : 0);
 #endif
     const int recvd = ::recvfrom(s, reinterpret_cast<char*>(buf), int(len), host_flags,
-                                 addr_ptr ? reinterpret_cast<sockaddr*>(&sin) : nullptr,
-                                 addr_ptr ? &salen : nullptr);
+                                 (addr_ptr || lan::enabled()) ? reinterpret_cast<sockaddr*>(&sin) : nullptr,
+                                 (addr_ptr || lan::enabled()) ? &salen : nullptr);
     const int werr = recvd < 0 ? net::host_last_sock_error() : 0;
     if (recvd < 0) {
         c.x[0] = uint64_t(int64_t(net::capture_host_error()));
@@ -1152,13 +1221,15 @@ void sock_recvfrom(CPU& c) {
     if (recvd < 0) {
         return;
     }
-    if (lan::enabled() && addr_ptr) {
-        if (sin.sin_addr.s_addr != lan::peer_be()) {
+    if (lan::enabled()) {
+        auto source = lan::to_guest_be(sin.sin_addr.s_addr);
+        if (!source || source == lan::guest_local_be()) {
             net::set_guest_errno(11);
             c.x[0] = uint64_t(-1);
             return;
         }
-        sin.sin_addr.s_addr = lan::guest_peer_be();
+        lan_packet(fd, sin, true);
+        sin.sin_addr.s_addr = source;
         static int logged = 0;
         if (logged++ < 8) log("lan: guest RecvFrom source=%#x port=%u bytes=%d",
                               ntohl(sin.sin_addr.s_addr), ntohs(sin.sin_port), recvd);

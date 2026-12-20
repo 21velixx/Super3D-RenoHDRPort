@@ -621,6 +621,9 @@ void hook_proc_frame(CPU& c) {
                 if (g_accum_ns >= kTickNs) g_accum_ns = kTickNs - 1;
             }
         }
+        // At 60 Hz each LAN frame must advance movement once. Extra catch-up
+        // steps run without matching network updates on the other machines.
+        if (ticks > 1 && lan::connected() && nvn::frame_cap() == 60) ticks = 1;
         g_ticks_this_frame = ticks;
         ++g_render_frame;
         const uint64_t t_proc0 = plat::monotonic_ns();

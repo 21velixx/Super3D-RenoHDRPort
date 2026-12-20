@@ -27,8 +27,11 @@ void close_preview();
 bool enabled();
 bool connected();
 uint32_t local_be();
-uint32_t peer_be();
+unsigned peer_count();
+uint32_t peer_be(unsigned index);
+uint32_t to_host_be(uint32_t guest);
+uint32_t to_guest_be(uint32_t host);
 uint32_t guest_local_be();
-uint32_t guest_peer_be();
+
 void poll();
 } // namespace nx::lan

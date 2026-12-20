@@ -1,5 +1,7 @@
-// Two-peer Local Wireless backend. Only accept control traffic from the
-// configured peer. LDN ABI: https://switchbrew.org/wiki/LDN_services
+// Local Wireless over a configured mesh of two to four trusted PCs.
+// LDN ABI: https://switchbrew.org/wiki/LDN_services
+#include <array>
+#include <sstream>
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -35,7 +37,15 @@ using Socket = int;
 constexpr Socket invalid = -1;
 #endif
 Socket fd = invalid;
-sockaddr_in local{}, peer{};
+sockaddr_in local{};
+std::array<sockaddr_in, 3> peers{};
+unsigned total = 0;
+std::array<uint32_t, 4> addresses{}; // sorted, network byte order
+int peer_index(uint32_t ip) {
+  for (unsigned i = 0; i < total; ++i)
+    if (peer_be(i) == ip) return int(i);
+  return -1;
+}
 std::atomic<bool> active = false;
 auto path() { return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(plat::data_root().c_str()))) / "lan.ini"; }
 bool parse(const std::string &s, in_addr &addr) {
@@ -91,25 +101,31 @@ struct Echo {
 };
 uint64_t serial = 0;
 Clock::time_point requested{}, measured{};
+unsigned pending = 0;
 void probe() {
   Echo e;
   e.flags = options.load();
   e.serial = ++serial;
   requested = Clock::now();
   info.testing = true;
-  sendto(fd, reinterpret_cast<const char*>(&e), sizeof e, 0,
-         reinterpret_cast<const sockaddr*>(&peer), sizeof peer);
+  pending = (1u << total) - 1;
+  for (unsigned i = 0; i < total; ++i)
+    sendto(fd, reinterpret_cast<const char*>(&e), sizeof e, 0,
+           reinterpret_cast<const sockaddr*>(&peers[i]), sizeof peers[i]);
 }
-void echo(Echo e, Clock::time_point now) {
+void echo(Echo e, Clock::time_point now, unsigned i) {
   if (e.magic != Echo{}.magic) return;
   if (!e.reply) {
     e.reply = 1;
     e.flags = options.load();
     sendto(fd, reinterpret_cast<const char*>(&e), sizeof e, 0,
-           reinterpret_cast<const sockaddr*>(&peer), sizeof peer);
-  } else if (e.reply == 1 && info.testing && e.serial == serial) {
+           reinterpret_cast<const sockaddr*>(&peers[i]), sizeof peers[i]);
+  } else if (e.reply == 1 && info.testing && e.serial == serial && (pending & (1u << i))) {
+    if (pending == (1u << total) - 1) info.mismatch = false;
+    info.mismatch |= e.flags != options.load();
+    pending &= ~(1u << i);
+    if (pending) return;
     info.ping_ms = int(std::chrono::duration_cast<std::chrono::milliseconds>(now - requested).count());
-    info.mismatch = e.flags != options.load();
     info.testing = info.timeout = false;
     measured = now;
   }
@@ -137,25 +153,63 @@ struct Room {
       notify();
     }
   }
-  void send(Kind kind) {
+  std::array<Clock::time_point, 3> heard{};
+  int host = -1;
+  int slot(unsigned i) const {
+    for (int j = 1; j < 4; ++j)
+      if (room.nodes[j].present && room.nodes[j].ip == ntohl(to_guest_be(peer_be(i)))) return j;
+    return 0;
+  }
+  bool valid_roster(Info& r, unsigned i) {
+    if (!r.nodes[0].present || r.nodes[0].ip != ntohl(to_guest_be(peer_be(i))) ||
+        r.count > r.limit || r.count > total + 1) return false;
+    unsigned count = 0, mask = 0;
+    for (unsigned j = 0; j < 8; ++j) {
+      auto& node = r.nodes[j];
+      if (!node.present) continue;
+      auto ip = to_host_be(htonl(node.ip));
+      if (j >= 4 || j >= r.limit || node.id != j || !ip ||
+          memcmp(node.mac + 2, &ip, 4) || node.version != r.nodes[0].version) return false;
+      unsigned bit = 1u << (node.ip & 7);
+      if (mask & bit) return false;
+      mask |= bit;
+      node.name[32] = 0;
+      ++count;
+    }
+    r.ssid[r.ssid_len] = 0;
+    return count == r.count;
+  }
+  void send_to(Kind kind, int i) {
+    if (i < 0 || unsigned(i) >= total) return;
     Packet p{};
     p.kind = kind;
     p.info = room;
-    if (kind == Join) {
-      p.info = offer;
-      p.info.nodes[1] = me;
-    }
-    if (sendto(fd, reinterpret_cast<const char *>(&p), sizeof p, 0,
-               reinterpret_cast<const sockaddr *>(&peer), sizeof peer) < 0)
+    // Join carries only the applicant in slot 1. The host assigns its real slot.
+    if (kind == Join) p.info.nodes[1] = me;
+    if (sendto(fd, reinterpret_cast<const char*>(&p), sizeof p, 0,
+               reinterpret_cast<const sockaddr*>(&peers[i]), sizeof peers[i]) < 0)
       log("lan: control send failed");
+  }
+  void send(Kind kind) {
+    if (state == Hosting) {
+      for (unsigned i = 0; i < total; ++i) {
+        if (slot(i)) send_to(kind, i);
+        else if (kind == Accept && !room.policy && room.count < room.limit) send_to(Offer, i);
+      }
+    } else send_to(kind, host);
     sent = Clock::now();
   }
-  void remove_peer() {
-    info.paired = info.mismatch = false;
-    room.nodes[1] = {};
-    room.count = 1;
-    changes[1] |= 2;
+  void remove_peer(unsigned i, const char* reason) {
+    const int j = slot(i);
+    if (!j) return;
+    log("lan: removed node %d (%s)", j, reason);
+    room.nodes[j] = {};
+    --room.count;
+    info.paired = room.count > 1;
+    if (!info.paired) info.mismatch = false;
+    changes[j] |= 2;
     notify();
+    send(Accept);
   }
   void pump() {
     auto now = Clock::now();
@@ -167,72 +221,77 @@ struct Room {
                        reinterpret_cast<sockaddr *>(&from), &len);
       if (n < 0)
         break;
-      if (from.sin_addr.s_addr != peer.sin_addr.s_addr || from.sin_port != peer.sin_port)
+      const int src = peer_index(from.sin_addr.s_addr);
+      if (src < 0 || from.sin_port != htons(port))
         continue;
       if (n == sizeof(Echo)) {
         Echo e;
         memcpy(&e, &p, sizeof e);
-        echo(e, Clock::now());
+        echo(e, now, src);
         continue;
       }
       if (n != sizeof p || p.magic != Packet{}.magic)
         continue;
       auto &r = p.info;
       if (r.size > 384 || r.ssid_len > 32 || r.limit < 2 || r.limit > 8 ||
-          r.count > 2)
-        continue;
+          r.count > 4 || !r.count) continue;
       if (p.kind == Offer && (state == Ready || state == Station) && !joining &&
-          r.nodes[0].ip == ntohl(guest_peer_be()) && r.count == 1) {
-        r.ssid[r.ssid_len] = 0;
-        r.nodes[0].name[32] = 0;
+          r.count < r.limit && !r.policy && valid_roster(r, src)) {
+        if (offer.count && host != src && now - seen < std::chrono::milliseconds(600)) continue;
         offer = r;
+        host = src;
         seen = now;
         continue;
       }
-      if (memcmp(room.session, r.session, 16) != 0)
-        continue;
+      if (memcmp(room.session, r.session, 16) != 0) continue;
       if (state == Hosting) {
-        if (p.kind == Join && (!room.policy || room.count == 2) &&
-            r.nodes[1].ip == ntohl(guest_peer_be()) &&
-            r.nodes[1].version == room.nodes[0].version) {
-          if (room.count == 1) {
-            room.nodes[1] = r.nodes[1];
-            room.nodes[1].name[32] = 0;
-            room.nodes[1].id = 1;
-            room.nodes[1].present = 1;
-            room.count = 2;
-            changes[1] |= 1;
+        int j = slot(src);
+        if (p.kind == Join) {
+          const auto& applicant = r.nodes[1];
+          const auto ip = peer_be(src);
+          if (applicant.ip != ntohl(to_guest_be(ip)) || memcmp(applicant.mac + 2, &ip, 4) ||
+              applicant.version != room.nodes[0].version) continue;
+          if (!j) {
+            if (room.policy || room.count >= room.limit) continue;
+            for (j = 1; j < room.limit && room.nodes[j].present; ++j) {}
+            if (j >= room.limit) continue;
+            auto& node = room.nodes[j];
+            node = applicant;
+            node.name[32] = 0;
+            node.id = uint8_t(j);
+            node.present = 1;
+            ++room.count;
+            changes[j] |= 1;
             notify();
             info.paired = true;
-            log("lan: peer joined");
+            log("lan: peer joined node=%d count=%u", j, room.count);
           }
-          last = now;
+          heard[src] = now;
           send(Accept);
-        } else if (p.kind == Alive)
-          last = now;
-        else if (p.kind == Leave && room.count == 2)
-          remove_peer();
-      } else if ((state == Station && joining) || state == Joined) {
+        } else if (j && p.kind == Alive) heard[src] = now;
+        else if (j && p.kind == Leave) remove_peer(src, "leave");
+      } else if (host == src && ((state == Station && joining) || state == Joined)) {
         if (p.kind == Leave) {
           joining = false;
           offer = {};
           transition(Station);
-        }
-        if (p.kind == Accept && r.count == 2 &&
-            r.nodes[1].ip == ntohl(guest_local_be()) &&
-            r.nodes[0].ip == ntohl(guest_peer_be())) {
-          r.ssid[r.ssid_len] = 0;
-          for (auto &node : r.nodes)
-            node.name[32] = 0;
+        } else if (p.kind == Accept && valid_roster(r, src) && r.nodes[0].version == me.version) {
+          bool included = false;
+          for (int j = 1; j < 4; ++j)
+            included |= r.nodes[j].present && r.nodes[j].ip == me.ip;
+          if (!included) continue;
           bool changed = memcmp(&room, &r, sizeof room) != 0;
+          for (int j = 0; j < 4; ++j) {
+            const auto& prev = room.nodes[j];
+            const auto& next = r.nodes[j];
+            if (state == Joined && prev.present && (!next.present || prev.ip != next.ip)) changes[j] |= 2;
+            if (next.present && (state != Joined || !prev.present || prev.ip != next.ip)) changes[j] |= 1;
+          }
           room = r;
           last = now;
           joining = false;
-          if (state != Joined) {
-            changes[0] = changes[1] = 1;
-            transition(Joined);
-          } else if (changed)
-            notify();
+          if (state != Joined) transition(Joined);
+          else if (changed) notify();
         }
       }
     }
@@ -244,18 +303,17 @@ struct Room {
     }
     if (info.paired && !info.testing && now - measured >= std::chrono::seconds(1))
       probe();
-    if (now - last > std::chrono::seconds(10)) {
-      if (info.paired) { info.timeout = true; info.ping_ms = -1; }
-      if (state == Hosting && room.count == 2)
-        remove_peer();
-      if (state == Joined) {
-        offer = {};
-        transition(Station);
-      }
+    if (state == Hosting) {
+      for (unsigned i = 0; i < total; ++i)
+        if (slot(i) && now - heard[i] > std::chrono::seconds(10)) remove_peer(i, "timeout");
+    } else if (state == Joined && now - last > std::chrono::seconds(10)) {
+      info.timeout = true;
+      info.ping_ms = -1;
+      offer = {};
+      transition(Station);
     }
     if (now - sent > std::chrono::milliseconds(250)) {
-      if (state == Hosting)
-        send(room.count == 2 ? Accept : Offer);
+      if (state == Hosting) send(Accept);
       if (state == Joined)
         send(Alive);
     }
@@ -387,7 +445,7 @@ struct Room {
       room.quality = 3;
       room.type = 2;
       room.security = c.arg<uint16_t>(0);
-      room.limit = std::clamp<int>(config.limit, 2, 8);
+      room.limit = std::clamp<int>(config.limit, 2, 4);
       room.count = 1;
       make_node(c, priv ? 100 : 68, config.version, 0);
       log("lan: create channel=%u version=%u max=%u ad=%u", config.channel, config.version, config.limit, room.size);
@@ -400,12 +458,19 @@ struct Room {
       sent = Clock::now() - std::chrono::milliseconds(200);
       break;
     }
-    case 205:
-      if (room.count == 2) {
-        send(Leave);
-        remove_peer();
+    case 205: {
+      if (state != Hosting) return fail;
+      const auto target = c.arg<uint32_t>(0);
+      for (unsigned i = 0; i < total; ++i) {
+        const auto j = slot(i);
+        if (j && (unsigned(j) == target || total == 1)) {
+          send_to(Leave, i);
+          remove_peer(i, "rejected");
+          break;
+        }
       }
       break;
+    }
     case 206: {
       auto b = c.in_buf(0);
       if (b.size > 384 || (!b.addr && b.size))
@@ -473,17 +538,36 @@ std::weak_ptr<Room> current;
 Config read_config() {
   Config c;
   std::ifstream f(path());
-  f >> c.local >> c.peer;
+  if (f >> c.local) {
+    std::getline(f >> std::ws, c.peer);
+    if (!c.peer.empty() && c.peer.back() == '\r') c.peer.pop_back();
+  }
   if (c.local == "auto") c.local.clear();
   return c;
 }
+static std::vector<std::string> split_peers(const std::string& list) {
+  std::vector<std::string> result;
+  std::istringstream input(list);
+  if (list.empty() || list.back() == ',') return {};
+  for (std::string value; std::getline(input, value, ',');) {
+    value.erase(0, value.find_first_not_of(" \t"));
+    value.erase(value.find_last_not_of(" \t") + 1);
+    in_addr addr{};
+    if (!parse(value, addr) || result.size() == 3 ||
+        std::find(result.begin(), result.end(), value) != result.end()) return {};
+    result.push_back(value);
+  }
+  return result;
+}
 bool valid(const Config &c) {
-  in_addr a{}, b{};
-  return parse(c.local, a) && parse(c.peer, b) && a.s_addr != b.s_addr;
+  in_addr a{};
+  auto list = split_peers(c.peer);
+  return parse(c.local, a) && !list.empty() &&
+         std::find(list.begin(), list.end(), c.local) == list.end();
 }
 // UDP connect selects a source interface via the OS routing table. No
 // datagram is sent. Fail closed if a Tailscale peer routes via regular LAN.
-std::string resolve_local(const Config &c) {
+static std::string route(const Config &c) {
   in_addr dst{};
   if (!parse(c.peer, dst)) return {};
   if (!c.local.empty()) return valid(c) ? c.local : std::string{};
@@ -515,6 +599,15 @@ std::string resolve_local(const Config &c) {
   if (tailscale(dst) && !tailscale(source.sin_addr)) return {};
   return valid({addr, c.peer}) ? std::string(addr) : std::string{};
 }
+std::string resolve_local(const Config &c) {
+  std::string source;
+  for (const auto& peer : split_peers(c.peer)) {
+    auto ip = route({c.local, peer});
+    if (ip.empty() || (!source.empty() && source != ip)) return {};
+    source = ip;
+  }
+  return source;
+}
 bool save_config(const Config &c) {
   if ((!c.local.empty() || !c.peer.empty()) && resolve_local(c).empty())
     return false;
@@ -527,15 +620,19 @@ bool save_config(const Config &c) {
 bool enabled() { return fd != invalid; }
 bool connected() { return active.load(); }
 uint32_t local_be() { return local.sin_addr.s_addr; }
-uint32_t peer_be() { return peer.sin_addr.s_addr; }
-// Present a private /24 even when both endpoints use loopback or a routed VPN.
-// Derive complementary addresses without depending on which side boots first.
-uint32_t guest_local_be() {
-  return htonl(ntohl(local_be()) < ntohl(peer_be()) ? 0xc0a82d01u : 0xc0a82d02u);
+unsigned peer_count() { return total; }
+uint32_t peer_be(unsigned i) { return i < total ? peers[i].sin_addr.s_addr : 0; }
+// Stable virtual /24 for every PC, independent of host and entry order.
+uint32_t to_guest_be(uint32_t host) {
+  for (unsigned i = 0; i <= total; ++i)
+    if (addresses[i] == host) return htonl(0xc0a82d01u + i);
+  return 0;
 }
-uint32_t guest_peer_be() {
-  return htonl(ntohl(local_be()) < ntohl(peer_be()) ? 0xc0a82d02u : 0xc0a82d01u);
+uint32_t to_host_be(uint32_t guest) {
+  const unsigned i = ntohl(guest) - 0xc0a82d01u;
+  return i <= total ? addresses[i] : 0;
 }
+uint32_t guest_local_be() { return to_guest_be(local_be()); }
 std::string tailscale_ip() {
   auto match = [](sockaddr* sa) -> std::string {
     if (!sa || sa->sa_family != AF_INET) return {};
@@ -610,10 +707,19 @@ void init() {
   if (WSAStartup(MAKEWORD(2, 2), &wsa))
     return;
 #endif
-  local.sin_family = peer.sin_family = AF_INET;
-  local.sin_port = peer.sin_port = htons(port);
+  local.sin_family = AF_INET;
+  local.sin_port = htons(port);
   parse(cfg.local, local.sin_addr);
-  parse(cfg.peer, peer.sin_addr);
+  addresses[0] = local_be();
+  total = 0;
+  for (const auto& name : split_peers(cfg.peer)) {
+    auto& p = peers[total];
+    p = local;
+    parse(name, p.sin_addr);
+    addresses[++total] = p.sin_addr.s_addr;
+  }
+  std::sort(addresses.begin(), addresses.begin() + total + 1,
+            [](uint32_t a, uint32_t b) { return ntohl(a) < ntohl(b); });
   auto s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (s == invalid) {
 #ifdef _WIN32
