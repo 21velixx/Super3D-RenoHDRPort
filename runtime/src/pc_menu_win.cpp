@@ -1,5 +1,6 @@
 // A small native, translucent quick-settings panel owned by the game window.
 #include "pc_menu_win.h"
+#include "frame_limit.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,7 +56,7 @@ constexpr const wchar_t* kGameLanguageNames[] = {
     L"Nederlands", L"Русский", L"Simplified Chinese", L"Traditional Chinese",
     L"Português", L"Español (Latinoamérica)", L"Français (Canada)", L"English (UK)", L"Thai", L"Polski"};
 constexpr int kGameLanguageItemHeight = 20;
-constexpr int kFrameCaps[] = {30, 60, 72, 80, 90, 120, 144, 240};
+constexpr auto& kFrameCaps = nx::fps::choices;
 
 struct Labels {
     const wchar_t* title;
@@ -273,7 +274,8 @@ void paint_video(HDC dc) {
     paint_text(dc, text.frame_cap, RECT{44, 300, 385, 328}, RGB(214, 222, 238), 16);
     wchar_t cap[32];
     std::swprintf(cap, 32, L"%d FPS", g_state.frame_cap);
-    paint_arrow(dc, 332, cap);
+    static constexpr const wchar_t* unlimited[] = {L"Uncapped", L"Senza limite", L"Unbegrenzt", L"Illimité", L"Sin límite", L"제한 없음", L"制限なし", L"بلا حدود", L"Без лимита", L"Sınırsız", L"Onbeperkt", L"无限制", L"無限制"};
+    paint_arrow(dc, 332, g_state.frame_cap ? cap : unlimited[std::clamp(g_state.language, 0, 12)]);
 
     rounded(dc, RECT{44, 375, 516, 419}, RGB(35, 43, 61), RGB(68, 81, 105));
     paint_text(dc, g_state.fullscreen ? text.fullscreen_off : text.fullscreen_on, RECT{58, 375, 502, 419},

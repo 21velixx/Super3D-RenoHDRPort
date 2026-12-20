@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "frame_limit.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -120,7 +121,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "early_submit=%d", &v) == 1)
             s.early_submit = v >= 0 && v <= 2 ? v : 0;
         else if (std::sscanf(l, "frame_cap=%d", &v) == 1)
-            s.frame_cap = v == 30 || v == 60 || v == 72 || v == 80 || v == 90 || v == 120 || v == 144 || v == 240 ? v : 60;
+            s.frame_cap = nx::fps::validate(v);
         else if (std::sscanf(l, "hdr=%d", &v) == 1) s.hdr = v != 0;
         else if (std::sscanf(l, "hdr_peak=%d", &v) == 1) s.hdr_peak = std::clamp(v, 400, 10000);
         else if (std::sscanf(l, "hdr_paper_white=%d", &v) == 1) s.hdr_paper_white = std::clamp(v, 80, 500);

@@ -89,7 +89,7 @@ struct PcMenuState {
     int vsync = 1;             // overlay menu: 0 On, 1 Fast, 2 Adaptive, 3 Off
     bool low_latency = false;
     int early_submit = 0;      // 0 auto, 1 enabled, 2 disabled
-    int frame_cap = 60;        // 30, 60, 72, 80, 90, 120, 144, or 240 FPS
+    int frame_cap = 60;        // 0 = uncapped, positive = FPS limit
     int hdr = 0, hdr_peak = 1000, hdr_paper_white = 203;  // HDR output (hdr applies after a restart; docs/HDR.md)
     int hdr_highlights = 100, hdr_highlight_start = 100;  // percent
     int hdr_sdr_eotf = 1;                                 // 0 sRGB, 1 gamma 2.2, 2 gamma 2.4

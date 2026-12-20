@@ -54,6 +54,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "dualsense_haptics.h"
 #include "switch2/switch2.h"
 #include "platform.h"
+#include "frame_limit.h"
 #include "gyro_sensitivity.h"
 
 namespace nx {
@@ -866,10 +867,7 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "early_submit=%d", &value) == 1)
             state.early_submit = value >= 0 && value <= 2 ? value : 0;
         else if (std::sscanf(line.c_str(), "frame_cap=%d", &value) == 1)
-            state.frame_cap = value == 30 || value == 60 || value == 72 || value == 80 || value == 90 || value == 120 ||
-                                      value == 144 || value == 240
-                                  ? value
-                                  : 60;
+            state.frame_cap = nx::fps::validate(value);
         else {
             int index = -1, binding = -1, slot = -1;
             unsigned mask = 0;

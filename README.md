@@ -38,7 +38,8 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 
 ### Graphics & Display
 - **Native Vulkan 1.3 Backend** — Full NVN-to-Vulkan translation with Maxwell-to-SPIR-V shader translation, GPU ASTC decoding, async pipeline compilation, and internal resolution scaling (up to **4K+** with crisp 1x bloom/blur passes).
-- **High-FPS Support (up to 240 FPS)** — Fixed 60 Hz simulation timestep with interpolated camera and skeletal animations (`30 / 60 / 72 / 80 / 90 / 120 / 144 / 240 FPS`).
+- **High-FPS Support** — Fixed 60 Hz simulation timestep with interpolated camera and skeletal animations (`30 / 60 / 72 / 80 / 90 / 120 / 144 / 240 FPS / Uncapped`).
+  - **Uncapped (experimental)** removes the software limiter. Set VSync to **On** to follow the display refresh rate or **Off** for maximum throughput. Uncapped falls back to 60 FPS during LAN sessions or when high-FPS interpolation is unavailable. Scene-specific limits still apply.
 - **GPU scheduling** — Early GPU submission defaults to Auto and compares frame times in stable scenes. Optional low latency uses NVIDIA Reflex or AMD Anti-Lag 2 on supported Vulkan drivers. Shadow resolution is relative to the original shadow map, independent of internal resolution.
 - **Ultrawide & 16:10 Support** — Native camera/projection scaling, widened render targets, cinema `2.39:1` / `2.40:1` HUD overscan, and automatic UI layout mods.
 - **HDR & Visual Enhancements** — Optional scRGB HDR output with scene grading, FSR 1 / Mitchell-Netravali / Bilinear upscaling (with linear-space Box/Area downscaling), 3D-only FXAA/SMAA anti-aliasing (keeping 2D UI crisp), anisotropic filtering (`up to 16x`), and shadow resolution scaling (`1x / 2x / 4x`).

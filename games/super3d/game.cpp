@@ -1,11 +1,11 @@
 // Super Mario 3D World + Bowser's Fury (010028600EBDA000, 1.0.0 / 1.2.1): game-specific hooks for Super3D.
 //
-// High-FPS support (90 / 120 / 144 / 240 FPS) without changing game speed or physics:
+// High-FPS support (fixed caps or unlimited) without changing game speed or physics:
 // SM3DW's EAD Tokyo `al::` / `sead::` engine is fixed-timestep 60 Hz. Rather than speeding up the
 // simulation, we decouple logic from rendering using a 60 Hz fixed-timestep accumulator:
 //   - Game simulation (`GameSystem::movement`) and controller polling (`sead::ControllerMgr::calc`)
 //     run at exact 60 Hz so gravity, jump arcs, timers, enemies, and audio remain 100% original.
-//   - Rendering (`procDraw_` / `drawMain`) runs at the chosen FPS cap (90/120/144/240 Hz), replaying
+//   - Rendering (`procDraw_` / `drawMain`) runs at the chosen render rate, replaying
 //     `al::LiveActorKit`'s per-frame graphics bookkeeping on draw-only frames.
 //   - Camera (`sead::LookAtCamera`) and 3D model skeletons (`nn::g3d::SkeletonObj` world matrices)
 //     are linearly interpolated between the previous and current 60 Hz logic ticks by `alpha`, and
@@ -16,6 +16,7 @@
 #include <nx/runtime.h>
 #include "overlay/overlay.h"
 #include "platform.h"
+#include "frame_limit.h"
 #include "lan.h"
 #include "title_quit_layout.h"
 
@@ -38,6 +39,7 @@ namespace nx {
 
 namespace nvn {
 int frame_cap();
+void set_unlimited_ready(bool ready);
 void wait_replay_inputs();
 void wait_submits_before_last(int site);
 }
@@ -642,7 +644,15 @@ void hook_proc_frame(CPU& c) {
         }
         return;
     }
-    g_interp_was_enabled = true;
+    static uint64_t speed_ns = 0;
+    static uint32_t speed_ticks = 0;
+    if (!g_interp_was_enabled) {
+        // Start a fresh timing window when leaving LAN or changing caps.
+        g_report_ns = speed_ns = now;
+        g_report_frames = g_report_ticks = speed_ticks = 0;
+        g_prof_draw_ns = g_prof_move_ns = g_prof_interp_ns = 0;
+        g_interp_was_enabled = true;
+    }
 
     if (!g_prev_ns) {
         g_prev_ns = now;
@@ -682,9 +692,6 @@ void hook_proc_frame(CPU& c) {
 
     ++g_report_frames;
     g_report_ticks += uint64_t(g_ticks_this_frame);
-    static uint64_t speed_ns = 0;
-    static uint32_t speed_ticks = 0;
-    if (!speed_ns) speed_ns = now;
     speed_ticks += uint32_t(g_ticks_this_frame);
     if (now - speed_ns >= 1'000'000'000ull) {
         const double sec = double(now - speed_ns) / 1e9;
@@ -697,7 +704,7 @@ void hook_proc_frame(CPU& c) {
         const double render_fps = double(g_report_frames) / sec;
         const double logic_hz = double(g_report_ticks) / sec;
         log("sm3dw: high-fps render=%.1f fps, logic=%.1f Hz (cap=%d, proc=%.2fms, move=%.2fms, interp=%.2fms)",
-            render_fps, logic_hz, nvn::frame_cap(),
+            render_fps, logic_hz, nx::fps::driver_limit(nvn::frame_cap()),
             g_report_frames ? double(g_prof_draw_ns) / 1e6 / double(g_report_frames) : 0.0,
             g_report_ticks ? double(g_prof_move_ns) / 1e6 / double(g_report_ticks) : 0.0,
             g_report_frames ? double(g_prof_interp_ns) / 1e6 / double(g_report_frames) : 0.0);
@@ -1987,6 +1994,7 @@ void install_high_fps_hooks() {
     }
     const bool ok4 = model_ok > 0;
     g_hooks_installed = ok1 && ok2 && ok3 && ok4;
+    nvn::set_unlimited_ready(g_hooks_installed && model_ok == std::size(g_off->model_drawer_draws));
     plat::set_direct_mouse_camera(false);
     apply_camera_sensitivity();
     if (g_main_base && g_off && g_off->wiiu_physics_bss) {

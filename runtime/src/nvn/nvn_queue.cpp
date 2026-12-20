@@ -20,6 +20,8 @@
 #include "nvn.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
+#include "frame_limit.h"
+#include "lan.h"
 #include "frametrace.h"
 #include "play.h"
 #include <nx/game.h>
@@ -332,7 +334,8 @@ uint32_t governor_max(uint64_t now) {
 // this frame's calc and draw recording): 2 when it reaches 15.83 ms, locked after 3 slow frames, back to 1 after 15
 // fast ones (docs/nvn/DEBUG.md #43). From that call site (lr main+e16ac, x19 = the framework): a histogram of that
 // time every 600 frames, and NX_MAX_INTERVAL=1 clamps the game's own maximum to 1 (fields 0x24c/0x264/0x268).
-std::atomic<int> g_frame_cap{60};  // set_frame_cap: 30, 60, 90, 120, 144 or 240
+std::atomic<int> g_frame_cap{60};
+std::atomic<bool> g_unlimited_ready{false};
 std::atomic<int> g_cap_hold{0};    // hold_frame_cap: a lower cap for a moment the game needs at its own rate, 0: none
 std::atomic<int> g_scene_cap_hold{0}; // independent of the Wonder Seed's temporary hold
 int frame_cap_setting() {
@@ -459,6 +462,11 @@ uint64_t pace_present(int interval) {
     for (int hold : {g_cap_hold.load(std::memory_order_relaxed), g_scene_cap_hold.load(std::memory_order_relaxed)})
         if (hold && hold < custom_fps) custom_fps = hold;
     if (interval > 1) custom_fps = std::min(custom_fps, std::max(1, 60 / interval));
+    if (custom_fps == fps::unlimited) {
+        custom_next = 0;
+        prev_fps = 0;
+        return 0;
+    }
     if (custom_fps > 0) {
         const uint64_t period = 1'000'000'000ull / uint64_t(custom_fps);
         const uint64_t now = plat::monotonic_ns();
@@ -579,8 +587,12 @@ NX_HLE("nvnWindowSetNumActiveTextures", WindowSetNumActiveTextures);
 NX_HLE("nvnWindowGetPresentInterval", WindowGetPresentInterval);
 NX_HLE("nvnWindowSetPresentInterval", WindowSetPresentInterval);
 
+void set_unlimited_ready(bool ready) { g_unlimited_ready.store(ready); }
+
 int frame_cap() {
     int cap = frame_cap_setting();
+    if (!cap)
+        cap = fps::effective(cap, g_unlimited_ready.load(), plat::high_fps_interp(), lan::connected());
     for (int hold : {g_cap_hold.load(std::memory_order_relaxed), g_scene_cap_hold.load(std::memory_order_relaxed)})
         if (hold && hold < cap) cap = hold;
     return cap;
@@ -602,13 +614,11 @@ void hold_scene_frame_cap(int fps) {
 }
 int held_frame_cap() {
     const int setting = frame_cap_setting(), cap = frame_cap();
-    return cap < setting ? cap : 0;
+    return cap < (setting ? setting : fps::unlimited) ? cap : 0;
 }
 
 void set_frame_cap(int fps) {
-    const int cap =
-        fps == 30 || fps == 60 || fps == 72 || fps == 80 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 60;
-    g_frame_cap.store(cap, std::memory_order_relaxed);
+    g_frame_cap.store(nx::fps::validate(fps), std::memory_order_relaxed);
 }
 
 }  // namespace nx::nvn

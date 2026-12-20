@@ -23,6 +23,7 @@
 #include "lan.h"
 #include "lan_settings.h"
 #include "platform.h"
+#include "frame_limit.h"
 #include "svc_am.h"
 #include "user_profiles.h"
 
@@ -261,8 +262,8 @@ constexpr const char* internal = "The resolution the game renders at. Original l
 constexpr const char* vsync = "How frames reach the screen. On: waits for the display (no tearing; smooth with "
                               "FreeSync/G-Sync). Fast: the newest frame at each refresh (the default). Adaptive: "
                               "waits unless a frame is late. Off: at once (can tear).";
-constexpr const char* frame_cap = "Maximum frame rate. 30, 60, 72, 80, 90, 120, 144 and 240 FPS are available. Higher caps need a "
-                                  "display and PC that can sustain them; the game simulation remains at normal speed.";
+constexpr const char* frame_cap = "Uncapped removes the frame limiter. Use VSync On to match your display. "
+                                  "LAN sessions and disabled interpolation limit this mode to 60 FPS.";
 constexpr const char* fullscreen = "Fill the whole screen. F11 also switches it.";
 constexpr const char* topmost = "Keep the game window above other windows. Not available on Wayland.";
 constexpr const char* volume = "The game's volume.";
@@ -622,7 +623,7 @@ const char* translated_desc(const char* text, int lang) {
     if (text == desc::window_size) return "Dimensioni della finestra in pixel. Non disponibile a schermo intero.";
     if (text == desc::internal) return "Risoluzione del gioco. Originale lascia scegliere al gioco; valori più alti richiedono più potenza grafica. Si applica al riavvio.";
     if (text == desc::vsync) return "Sincronizza i fotogrammi con lo schermo. Disattivandola possono comparire interruzioni nell’immagine.";
-    if (text == desc::frame_cap) return "Limite massimo di fotogrammi al secondo. Valori più alti richiedono un PC e uno schermo adeguati.";
+    if (text == desc::frame_cap) return "Con Senza limite, attiva VSync per seguire la frequenza dello schermo. In LAN o con interpolazione disattivata questa modalità usa 60 FPS.";
     if (text == desc::fullscreen) return "Mostra il gioco a schermo intero. Puoi usare anche F11.";
     if (text == desc::topmost) return "Mantiene la finestra sopra le altre. Non disponibile su Wayland.";
     if (text == desc::volume) return "Regola il volume del gioco.";
@@ -1349,12 +1350,14 @@ void video(MenuContext& c, const Labels& l) {
     rows::section(kCommon[lang][2]);
     const auto& vsync_names = kVideoOptions[lang].vsync;
     if (rows::choice(kCommon[lang][7], &s.vsync, vsync_names, 4, kDefaults.vsync, translated_desc(desc::vsync, lang))) settings_changed(true);
-    const char* caps[] = {"30 fps", "60 fps", "72 fps", "80 fps", "90 fps", "120 fps", "144 fps", "240 fps"};
-    constexpr int cap_values[] = {30, 60, 72, 80, 90, 120, 144, 240};
+    static constexpr const char* unlimited[] = {"Uncapped", "Senza limite", "Unbegrenzt", "Illimité", "Sin límite", "제한 없음", "制限なし", "بلا حدود", "Без лимита", "Sınırsız", "Onbeperkt", "无限制", "無限制"};
+    const char* caps[] = {"30 fps", "60 fps", "72 fps", "80 fps", "90 fps", "120 fps", "144 fps", "240 fps", unlimited[lang]};
+    constexpr auto& cap_values = nx::fps::choices;
+    static_assert(std::size(caps) == std::size(cap_values));
     int cap = 1;
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < int(std::size(caps)); ++i)
         if (cap_values[i] == s.frame_cap) cap = i;
-    if (rows::choice(l.frame_cap_label, &cap, caps, 8, 1, translated_desc(desc::frame_cap, lang)))
+    if (rows::choice(l.frame_cap_label, &cap, caps, int(std::size(caps)), 1, translated_desc(desc::frame_cap, lang)))
         s.frame_cap = cap_values[cap], settings_changed(true);
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
     {

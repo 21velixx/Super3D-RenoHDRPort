@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "nvn_vk.h"
+#include "frame_limit.h"
 #include "overlay/overlay.h"
 #include "nvn_pipeline.h"
 #include "nvn_shader_prepare.h"
@@ -882,7 +883,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
         pi.frameIndex = g_ll_frame_id;
         VkAntiLagDataAMD data{VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD};
         data.mode = VK_ANTI_LAG_MODE_ON_AMD;
-        data.maxFPS = uint32_t(std::max(0, frame_cap()));
+        data.maxFPS = uint32_t(nx::fps::driver_limit(frame_cap()));
         data.pPresentationInfo = &pi;
         p_vkAntiLagUpdateAMD(g_device, &data);
     } else if (g_amd_antilag && p_vkAntiLagUpdateAMD && !ll_on && g_antilag_active_sent) {
@@ -1290,7 +1291,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         al_pi.frameIndex = g_ll_frame_id;
         VkAntiLagDataAMD data{VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD};
         data.mode = VK_ANTI_LAG_MODE_ON_AMD;
-        data.maxFPS = uint32_t(std::max(0, frame_cap()));
+        data.maxFPS = uint32_t(nx::fps::driver_limit(frame_cap()));
         data.pPresentationInfo = &al_pi;
         p_vkAntiLagUpdateAMD(g_device, &data);
     }
