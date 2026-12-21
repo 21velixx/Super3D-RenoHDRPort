@@ -232,6 +232,15 @@ GpuImage* image_of(uint64_t guest) {
         log("nvn/hdr: window texture %ux%u: format %#x made RGBA16F", t->width, t->height, t->format);
         img->format = VK_FORMAT_R16G16B16A16_SFLOAT;
     }
+    // Super3D composites scene + bloom into RGB10_A2, then copies that into the window.
+    // UNORM would discard the extra light before the scRGB pass could see it. Keep
+    // the guest format and pool layout intact, including for resolution scaling.
+    if (t->format == 0x3d && nx::game::kInfo.program_id == 0x010028600EBDA000ull &&
+        (t->target == 1 || t->target == 4) && t->height == 1080 && (t->width == 1920 || t->uw) &&
+        hdr_output()) {
+        img->format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        log("nvn/hdr: Super3D composite %ux%u RGB10_A2 -> RGBA16F (linear highlights)", t->width, t->height);
+    }
     img->pool = t->pool, img->pool_offset = t->offset, img->pool_size = t->storage_size;
     if (t->format == 0x1 && t->pool_swizzle == 0x02010101u) {
         img->format = VK_FORMAT_R8G8B8A8_UNORM;

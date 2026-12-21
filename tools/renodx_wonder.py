@@ -158,13 +158,64 @@ STORE = re.compile(
     r"\(1\.0 / fma\((?P=x), (?P<cc>_\d+), (?P<d>_\d+)\)\);$", re.M)
 
 
+def grade_super3d(glsl):
+    """Grade the finished linear composite, after the game's LUT and before HUD draws."""
+    outputs = re.findall(r"layout\(location = 0\) out vec4 (\w+);", glsl)
+    tail = "    int _m7;\n} support_buffer_1;"
+    if (len(outputs) != 1 or tail not in glsl or "uniform support_buffer\n" not in glsl
+            or glsl.count("void main()") != 1):
+        raise ValueError("Unexpected alHdrCompose interface")
+    # Keep the variable name used by runtime reflection. Both slots are 16 bytes.
+    glsl = glsl.replace(tail, "    ivec4 _m7;\n} support_buffer_1;", 1)
+    glsl = glsl.replace("uniform support_buffer\n", "uniform support_block\n", 1)
+    glsl = glsl.replace("support_buffer_1", "support_buffer")
+    var = outputs[0]
+    return (glsl.replace("void main()", "void compose_scene()", 1) + GRADE +
+            "\nvoid main() {\n    compose_scene();\n"
+            f"    {var}.rgb = hdr_grade({var}.rgb);\n}}\n")
+
+
+def super3d(data):
+    from pathlib import Path
+    spirv = Path(data).resolve() / "spirv"
+    keys = set()
+    for line in (spirv / "results.tsv").read_text(encoding="utf-8").splitlines():
+        row = line.split("\t")
+        if (len(row) >= 5 and row[1].replace("\\", "/") == "sm3dw_shader/alHdrCompose_szs"
+                and row[2] == "fragment" and row[4] == "ok" and re.fullmatch("[0-9a-f]{16}", row[0])):
+            keys.add(row[0])
+    if not keys:
+        sys.exit("No alHdrCompose fragments in the shader catalog")
+    cross, compiler = tool("spirv-cross"), tool("glslc")
+    dest = spirv.parent / "spirv-renodx"
+    dest.mkdir(exist_ok=True)
+    # Stage all variants before publishing any to the runtime.
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        for i, key in enumerate(sorted(keys), 1):
+            src = spirv / (key + ".spv")
+            glsl = subprocess.run([cross, "--vulkan-semantics", src], check=True,
+                                  capture_output=True, text=True).stdout
+            frag = Path(tmp) / (key + ".frag")
+            frag.write_text(grade_super3d(glsl), encoding="utf-8")
+            subprocess.run([compiler, "--target-env=vulkan1.0", "-O", "-g", frag.name,
+                            "-o", src.name], check=True, cwd=tmp)
+            if i % 10 == 0 or i == len(keys):
+                print(f"{i}/{len(keys)} HDR composites", flush=True)
+        for key in keys:
+            name = key + ".spv"
+            (Path(tmp) / name).replace(dest / name)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", required=True, help="the game's data root (holds spirv/)")
     ap.add_argument("--scale", default="0.25")
     ap.add_argument("--xmax", default="48.0")
     ap.add_argument("--keep-glsl", help="also write the patched GLSL here (to read it)")
+    ap.add_argument("--super3d", action="store_true", help="Grade Super3D alHdrCompose variants")
     a = ap.parse_args()
+    if a.super3d:
+        return super3d(a.data)
     src = os.path.join(a.data, "spirv", SHADER + ".spv")
     if not os.path.isfile(src):
         sys.exit(f"{src} not found")

@@ -1,8 +1,7 @@
 // HDR output: an scRGB swapchain (VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT, RGBA16F) behind a last pass (docs/HDR.md).
 //
-// The game's window textures are made RGBA16F in this mode (nvn_image.cpp), so values above 1.0 survive. The only
-// source of those is the composite replacement (<data root>/spirv-renodx/, tools/renodx_wonder.py): where the game's
-// tone curve would clip to white it writes how far past white the scene was. The blit then writes the window texture
+// Super3D preserves linear light through its RGB10_A2 composite and window with RGBA16F host images.
+// Wonder's replacement instead encodes the excess above white at kEncodeScale. The blit writes the window texture
 // into an image of the swapchain's size (hdr_source) instead of into the swapchain, the F1 overlay is drawn on top of
 // it, and this pass puts it on the swapchain: the SDR picture (and UI) at paper white, the highlights from the
 // player's Highlights / Highlight start settings, rolled off into the display's peak (runtime/shaders/hdr_present.frag).
@@ -17,6 +16,7 @@
 #include <cstring>
 #include <vector>
 
+#include <nx/game.h>
 #include "nvn_vk.h"
 #include "overlay/overlay.h"
 #include "platform.h"
@@ -265,7 +265,7 @@ void set_hdr_grading(int exposure_percent, int contrast_percent, int shadows_per
 // only program that looks at them, and it runs only for the 3D scene: the HUD, the menus and the 2D art are drawn
 // after it (or without it) and are not graded.
 //   a: x 1 = grading on (0: the replacement skips it, the game's picture bit for bit), y exposure multiplier,
-//      z contrast exponent, w shadows exponent        b: x saturation (OKLab chroma scale), yzw 0
+//      z contrast exponent, w shadows exponent        b: x saturation (OKLab chroma scale), y highlight saturation, zw 0
 // Neutral settings leave all eight zero: the support buffer is then byte for byte what it was without grading.
 bool hdr_grading(float out[8]) {
     if (!hdr_output()) return false;
@@ -287,7 +287,7 @@ bool hdr_grading(float out[8]) {
     return true;
 }
 
-// Latched at the first call (when the Vulkan instance is made, init in nvn_vk.cpp): the instance extension, the
+// Latched at the first shader or Vulkan initialization: the instance extension, the
 // surface format and the window textures' format all follow it, so a change in the menu waits for a restart.
 bool hdr_wanted() {
     static const bool on = [] {
@@ -301,7 +301,10 @@ bool hdr_wanted() {
 bool hdr_active() { return g.pipeline && g.source.image && !g.failed; }
 
 std::string hdr_spirv_override(const std::string& hash) {
-    if (!hdr_output()) return {};
+    // Super3D creates NVN programs before Vulkan chooses the swapchain. Load the
+    // grade-capable variant on request. hdr_grading() keeps its enable bit clear
+    // if the surface falls back to SDR. Wonder's tone curve requires active HDR.
+    if (nx::game::kInfo.program_id == 0x010028600EBDA000ull ? !hdr_wanted() : !hdr_output()) return {};
     const std::string path = plat::data_root() + "/spirv-renodx/" + hash + ".spv";
     FILE* f = plat::fopen_utf8(path, "rb");
     if (!f) return {};
@@ -393,10 +396,11 @@ bool hdr_record(VkCommandBuffer cb, uint32_t index) {
     static const int eotf_env = [] { const char* e = std::getenv("NX_HDR_SDR_EOTF"); return e && e[0] ? std::atoi(e) : -1; }();
     const int eotf_mode = eotf_env >= 0 ? std::min(eotf_env, 2) : g_setting_eotf.load();
     const float eotf = eotf_mode == 1 ? 2.2f : eotf_mode == 2 ? 2.4f : 0.0f;
+    const float decode = nx::game::kInfo.program_id == 0x010028600EBDA000ull ? 1.0f : 1.0f / kEncodeScale;
     const float push[8] = {paper / 80.0f, peak / paper, kGainAt100 * float(highlights_percent()) / 100.0f,
                            // 1.0: no decode. The game draws into the window textures through sRGB views, the GPU encodes on
                            // write; this image is float, nothing encodes, so what is in it is already linear.
-                           float(start_percent()) / 100.0f, 1.0f, 1.0f / kEncodeScale, eotf, 0.0f};
+                           float(start_percent()) / 100.0f, 1.0f, decode, eotf, 0.0f};
 
     VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rb.renderPass = g.render_pass, rb.framebuffer = g.framebuffers[index], rb.renderArea = {{0, 0}, g.extent};

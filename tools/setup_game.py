@@ -350,6 +350,19 @@ class Setup:
     def step_hdr(self, at, share):
         """The HDR composite (docs/HDR.md). Never fails the setup: without the tools, or if the game's shader is not the
         one the generator knows, HDR output still works with the game's own tone curve."""
+        if gamebuild.IS_SM3DW:
+            if not hdr_tools():
+                print("note: HDR highlights work, but scene grading needs spirv-cross and glslc", flush=True)
+                return True
+            title = "Preparing HDR scene grading"
+            say(at, title)
+            try:
+                self.run([self.py, os.path.join(TOOLS, "renodx_wonder.py"), "--data", self.data, "--super3d"],
+                         at, share, title, pattern=r"^(\d+)/(\d+) HDR")
+            except SystemExit as e:
+                print(f"warning: {e}; using native HDR without new grading shaders", flush=True)
+                return False
+            return True
         out = os.path.join(self.data, "spirv-renodx")
         tools = hdr_tools()
         if not tools:
