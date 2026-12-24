@@ -115,6 +115,19 @@ struct Settings {
     int hdr_sdr_eotf = 1;      // SDR look: 0 sRGB curve (no emulation), 1 gamma 2.2 display, 2 gamma 2.4 (live)
     // Scene grading, the 3D picture only (not the HUD or menus), percent with 100 neutral (live), after RenoDX:
     int hdr_exposure = 100, hdr_contrast = 100, hdr_shadows = 100, hdr_saturation = 100, hdr_highlight_saturation = 100;
+    int reno_graphics_white = 203;
+    int reno_tone_map_type = 1;
+    int reno_sdr_blend = 0;
+    int reno_blowout = 0;
+    int reno_flare = 0;
+    int reno_hue_correction = 0;
+    int reno_tone_map_hue_shift = 0;
+    int reno_working_color_space = 0;
+    int reno_hue_processor = 0;
+    int reno_gamma = 1;
+    int reno_lut_strength = 100;
+    int reno_custom_bloom = 100;
+    int reno_hue_shift = 50;
     std::array<int, kControlCount> keyboard_bindings{};
     std::array<int, kControlCount> controller_bindings{};
     uint32_t controller_custom_mask = 0;  // bit per action: controller_bindings[action] instead of the preset

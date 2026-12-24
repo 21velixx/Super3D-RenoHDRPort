@@ -80,15 +80,15 @@ int env_int(const char* name) {
 int env_or(int env, const std::atomic<int>& setting) { return env >= 0 ? env : setting.load(std::memory_order_relaxed); }
 int peak_nits() {
     static const int env = env_int("NX_HDR_PEAK");
-    return std::clamp(env_or(env, g_setting_peak), 100, 10000);
+    return std::clamp(env_or(env, g_setting_peak), 48, 4000);
 }
 int paper_nits() {
     static const int env = env_int("NX_HDR_PAPER_WHITE");
-    return std::clamp(env_or(env, g_setting_paper), 80, 1000);
+    return std::clamp(env_or(env, g_setting_paper), 48, 500);
 }
 int highlights_percent() {
     static const int env = env_int("NX_HDR_HIGHLIGHTS");
-    return std::clamp(env_or(env, g_setting_highlights), 0, 500);
+    return std::clamp(env_or(env, g_setting_highlights), 0, 200);
 }
 int start_percent() {
     static const int env = env_int("NX_HDR_HIGHLIGHT_START");
@@ -104,23 +104,23 @@ int env_or_signed(int env, const std::atomic<int>& setting) {
 }
 int exposure_percent() {
     static const int env = env_signed("NX_HDR_EXPOSURE");
-    return std::clamp(env_or_signed(env, g_setting_exposure), 25, 300);
+    return std::clamp(env_or_signed(env, g_setting_exposure), 0, 200);
 }
 int contrast_percent() {
     static const int env = env_signed("NX_HDR_CONTRAST");
-    return std::clamp(env_or_signed(env, g_setting_contrast), 25, 200);
+    return std::clamp(env_or_signed(env, g_setting_contrast), 0, 200);
 }
 int shadows_percent() {
     static const int env = env_signed("NX_HDR_SHADOWS");
-    return std::clamp(env_or_signed(env, g_setting_shadows), 25, 175);
+    return std::clamp(env_or_signed(env, g_setting_shadows), 0, 200);
 }
 int saturation_percent() {
     static const int env = env_signed("NX_HDR_SATURATION");
-    return std::clamp(env_or_signed(env, g_setting_saturation), 0, 300);
+    return std::clamp(env_or_signed(env, g_setting_saturation), 0, 200);
 }
 int highlight_saturation_percent() {
     static const int env = env_signed("NX_HDR_HIGHLIGHT_SATURATION");
-    return std::clamp(env_or_signed(env, g_setting_highlight_saturation), 0, 300);
+    return std::clamp(env_or_signed(env, g_setting_highlight_saturation), 0, 200);
 }
 
 void destroy_targets() {
@@ -268,27 +268,56 @@ void set_hdr_grading(int exposure_percent, int contrast_percent, int shadows_per
 //      z contrast exponent, w shadows exponent        b: x saturation (OKLab chroma scale), y highlight saturation, zw 0
 // Neutral settings leave all eight zero: the support buffer is then byte for byte what it was without grading.
 bool hdr_grading(float out[8]) {
-    if (!hdr_output()) return false;
-    const int exposure = exposure_percent(), contrast = contrast_percent(), shadows = shadows_percent(),
-              saturation = saturation_percent(), highlight_saturation = highlight_saturation_percent();
-    if (exposure == 100 && contrast == 100 && shadows == 100 && saturation == 100 && highlight_saturation == 100)
-        return false;
-    out[0] = 1.0f;
-    out[1] = float(exposure) / 100.0f;
-    out[2] = float(contrast) / 100.0f;
-    out[3] = 2.0f - float(shadows) / 100.0f;  // RenoDX: pow(y / mid, 2 - shadows) below mid grey; 1.0 neutral
-    out[4] = float(saturation) / 100.0f;
-    out[5] = float(highlight_saturation) / 100.0f;
-    out[6] = out[7] = 0.0f;
-    static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) == 0)
-        log("nvn/hdr: scene grading on: exposure %d%%, contrast %d%%, shadows %d%%, saturation %d%%, highlight saturation %d%%",
-            exposure, contrast, shadows, saturation, highlight_saturation);
-    return true;
+    (void)out;
+    return false; // No legacy grading in the donor-only path.
 }
 
 // Latched at the first shader or Vulkan initialization: the instance extension, the
 // surface format and the window textures' format all follow it, so a change in the menu waits for a restart.
+
+static std::atomic<int> reno_advanced[] = {203, 1, 0, 0, 0, 0, 0, 0, 0, 1, 100, 100, 50};
+void set_renodx_advanced(const int* values) {
+    for (unsigned i = 0; i < sizeof(reno_advanced)/sizeof(reno_advanced[0]); ++i) reno_advanced[i].store(values[i]);
+}
+
+void hdr_renodx_parameters(float out[24]) {
+    if (!hdr_output()) return;
+
+    // The HDR toggle selects RenoDX; no separate NX_HDR_RENO setting.
+
+    auto param = [](const char* name, float fallback) {
+        const char* e = std::getenv(name);
+        if (!e || !*e) return fallback;
+        char* end = nullptr;
+        float value = std::strtof(e, &end);
+        return end != e && *end == '\0' &&
+               value >= -100000.0f && value <= 100000.0f
+               ? value : fallback;
+    };
+
+    out[0] = float(peak_nits());
+    out[1] = float(paper_nits());
+    out[2] = float(reno_advanced[0].load() == 0 ? 203 : std::clamp(reno_advanced[0].load(), 48, 500));
+    out[3] = float(reno_advanced[1].load());
+    out[4] = float(reno_advanced[2].load()) / 100.0f;
+    out[5] = float(exposure_percent()) / 100.0f;
+    out[6] = float(highlights_percent()) / 100.0f;
+    out[7] = float(shadows_percent()) / 100.0f;
+    out[8] = float(contrast_percent()) / 100.0f;
+    out[9] = float(saturation_percent()) / 100.0f;
+    out[10] = float(highlight_saturation_percent()) / 100.0f;
+    out[11] = float(reno_advanced[3].load()) / 100.0f;
+    out[12] = float(reno_advanced[4].load()) / 50.0f;
+    out[13] = float(reno_advanced[5].load()) / 100.0f;
+    out[14] = float(reno_advanced[6].load()) / 100.0f;
+    out[15] = float(reno_advanced[7].load());
+    out[16] = float(reno_advanced[8].load());
+    out[17] = float(reno_advanced[9].load());
+    out[18] = float(reno_advanced[10].load()) / 100.0f;
+    out[19] = float(reno_advanced[11].load()) / 100.0f;
+    out[20] = float(reno_advanced[12].load()) / 100.0f;
+}
+
 bool hdr_wanted() {
     static const bool on = [] {
         const char* e = std::getenv("NX_HDR");
@@ -305,6 +334,20 @@ std::string hdr_spirv_override(const std::string& hash) {
     // grade-capable variant on request. hdr_grading() keeps its enable bit clear
     // if the surface falls back to SDR. Wonder's tone curve requires active HDR.
     if (nx::game::kInfo.program_id == 0x010028600EBDA000ull ? !hdr_wanted() : !hdr_output()) return {};
+    // Step163: original RenoDX replacements only.
+    if (!(hash == "68c55d15a4db4962" ||
+          hash == "aebf8c1fc52bd301" ||
+          hash == "88efd8e0218e2adf" ||
+          hash == "9537976e6802350a" ||
+          hash == "fe7ce0285a018e4f" ||
+          hash == "38c71c03bc8eabec" ||
+          hash == "485c893110bfbf82" ||
+          hash == "1a2cf34f1ef5932e" ||
+          hash == "da0630bf71605dd2" ||
+          hash == "52ddca95305e1ada" ||
+          hash == "b364495e7aab157b" ||
+          hash == "a43dc40cf4be9e37" ||
+          hash == "3fa376a0e76e7ffb")) return {};
     const std::string path = plat::data_root() + "/spirv-renodx/" + hash + ".spv";
     FILE* f = plat::fopen_utf8(path, "rb");
     if (!f) return {};
@@ -389,18 +432,11 @@ bool hdr_record(VkCommandBuffer cb, uint32_t index) {
     w.dstSet = set, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, w.pImageInfo = &ii;
     p_vkUpdateDescriptorSets(vk_device(), 1, &w, 0, nullptr);
 
-    const float peak = float(peak_nits()), paper = float(paper_nits());
-    // SDR EOTF emulation: what a real SDR display makes of the game's picture is gamma(sRGB-encode(light)): the GPU
-    // encodes with the sRGB curve on write, a display decodes with a plain gamma power. Without it the linear light is
-    // shown as is, which lifts the shadows and looks flatter.
-    static const int eotf_env = [] { const char* e = std::getenv("NX_HDR_SDR_EOTF"); return e && e[0] ? std::atoi(e) : -1; }();
-    const int eotf_mode = eotf_env >= 0 ? std::min(eotf_env, 2) : g_setting_eotf.load();
-    const float eotf = eotf_mode == 1 ? 2.2f : eotf_mode == 2 ? 2.4f : 0.0f;
-    const float decode = nx::game::kInfo.program_id == 0x010028600EBDA000ull ? 1.0f : 1.0f / kEncodeScale;
-    const float push[8] = {paper / 80.0f, peak / paper, kGainAt100 * float(highlights_percent()) / 100.0f,
-                           // 1.0: no decode. The game draws into the window textures through sRGB views, the GPU encodes on
-                           // write; this image is float, nothing encodes, so what is in it is already linear.
-                           float(start_percent()) / 100.0f, 1.0f, decode, eotf, 0.0f};
+    float reno_params[24] = {};
+    hdr_renodx_parameters(reno_params);
+    // 002575a0 applies the original gamma correction and scales nits to scRGB.
+    const float push[8] = {reno_params[2], reno_params[17], 0.0f, 0.0f,
+                           0.0f, 0.0f, 0.0f, 0.0f};
 
     VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rb.renderPass = g.render_pass, rb.framebuffer = g.framebuffers[index], rb.renderArea = {{0, 0}, g.extent};

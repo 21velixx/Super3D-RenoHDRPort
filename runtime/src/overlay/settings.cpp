@@ -123,16 +123,29 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "frame_cap=%d", &v) == 1)
             s.frame_cap = nx::fps::validate(v);
         else if (std::sscanf(l, "hdr=%d", &v) == 1) s.hdr = v != 0;
-        else if (std::sscanf(l, "hdr_peak=%d", &v) == 1) s.hdr_peak = std::clamp(v, 400, 10000);
-        else if (std::sscanf(l, "hdr_paper_white=%d", &v) == 1) s.hdr_paper_white = std::clamp(v, 80, 500);
-        else if (std::sscanf(l, "hdr_highlights=%d", &v) == 1) s.hdr_highlights = std::clamp(v, 0, 300);
+        else if (std::sscanf(l, "hdr_peak=%d", &v) == 1) s.hdr_peak = std::clamp(v, 48, 4000);
+        else if (std::sscanf(l, "hdr_paper_white=%d", &v) == 1) s.hdr_paper_white = std::clamp(v, 48, 500);
+        else if (std::sscanf(l, "hdr_highlights=%d", &v) == 1) s.hdr_highlights = std::clamp(v, 0, 200);
         else if (std::sscanf(l, "hdr_highlight_start=%d", &v) == 1) s.hdr_highlight_start = std::clamp(v, 50, 300);
         else if (std::sscanf(l, "hdr_sdr_eotf=%d", &v) == 1) s.hdr_sdr_eotf = std::clamp(v, 0, 2);
-        else if (std::sscanf(l, "hdr_exposure=%d", &v) == 1) s.hdr_exposure = std::clamp(v, 25, 300);
-        else if (std::sscanf(l, "hdr_contrast=%d", &v) == 1) s.hdr_contrast = std::clamp(v, 25, 200);
-        else if (std::sscanf(l, "hdr_shadows=%d", &v) == 1) s.hdr_shadows = std::clamp(v, 25, 175);
-        else if (std::sscanf(l, "hdr_saturation=%d", &v) == 1) s.hdr_saturation = std::clamp(v, 0, 300);
-        else if (std::sscanf(l, "hdr_highlight_saturation=%d", &v) == 1) s.hdr_highlight_saturation = std::clamp(v, 0, 300);
+        else if (std::sscanf(l, "hdr_exposure=%d", &v) == 1) s.hdr_exposure = std::clamp(v, 0, 200);
+        else if (std::sscanf(l, "hdr_contrast=%d", &v) == 1) s.hdr_contrast = std::clamp(v, 0, 200);
+        else if (std::sscanf(l, "hdr_shadows=%d", &v) == 1) s.hdr_shadows = std::clamp(v, 0, 200);
+        else if (std::sscanf(l, "hdr_saturation=%d", &v) == 1) s.hdr_saturation = std::clamp(v, 0, 200);
+        else if (std::sscanf(l, "hdr_highlight_saturation=%d", &v) == 1) s.hdr_highlight_saturation = std::clamp(v, 0, 200);
+        else if (std::sscanf(l, "reno_graphics_white=%d", &v) == 1) s.reno_graphics_white = v == 0 ? 203 : std::clamp(v, 48, 500);
+        else if (std::sscanf(l, "reno_tone_map_type=%d", &v) == 1) s.reno_tone_map_type = std::clamp(v, 0, 1);
+        else if (std::sscanf(l, "reno_sdr_blend=%d", &v) == 1) s.reno_sdr_blend = std::clamp(v, 0, 100);
+        else if (std::sscanf(l, "reno_blowout=%d", &v) == 1) s.reno_blowout = std::clamp(v, 0, 100);
+        else if (std::sscanf(l, "reno_flare=%d", &v) == 1) s.reno_flare = std::clamp(v, 0, 100);
+        else if (std::sscanf(l, "reno_hue_correction=%d", &v) == 1) s.reno_hue_correction = std::clamp(v, 0, 100);
+        else if (std::sscanf(l, "reno_tone_map_hue_shift=%d", &v) == 1) s.reno_tone_map_hue_shift = std::clamp(v, -100, 100);
+        else if (std::sscanf(l, "reno_working_color_space=%d", &v) == 1) s.reno_working_color_space = std::clamp(v, 0, 3);
+        else if (std::sscanf(l, "reno_hue_processor=%d", &v) == 1) s.reno_hue_processor = std::clamp(v, 0, 3);
+        else if (std::sscanf(l, "reno_gamma=%d", &v) == 1) s.reno_gamma = std::clamp(v, 0, 2);
+        else if (std::sscanf(l, "reno_lut_strength=%d", &v) == 1) s.reno_lut_strength = std::clamp(v, 0, 100);
+        else if (std::sscanf(l, "reno_custom_bloom=%d", &v) == 1) s.reno_custom_bloom = std::clamp(v, 0, 100);
+        else if (std::sscanf(l, "reno_hue_shift=%d", &v) == 1) s.reno_hue_shift = std::clamp(v, 0, 100);
         else if (std::sscanf(l, "controller_custom_mask=%u", &u) == 1) s.controller_custom_mask = u;
         else {
             int index = -1, binding = -1, slot = -1;
@@ -221,6 +234,19 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nhdr_sdr_eotf=" << s.hdr_sdr_eotf << "\nhdr_exposure=" << s.hdr_exposure
       << "\nhdr_contrast=" << s.hdr_contrast << "\nhdr_shadows=" << s.hdr_shadows
       << "\nhdr_saturation=" << s.hdr_saturation << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
+    f << "reno_graphics_white=" << s.reno_graphics_white << '\n';
+    f << "reno_tone_map_type=" << s.reno_tone_map_type << '\n';
+    f << "reno_sdr_blend=" << s.reno_sdr_blend << '\n';
+    f << "reno_blowout=" << s.reno_blowout << '\n';
+    f << "reno_flare=" << s.reno_flare << '\n';
+    f << "reno_hue_correction=" << s.reno_hue_correction << '\n';
+    f << "reno_tone_map_hue_shift=" << s.reno_tone_map_hue_shift << '\n';
+    f << "reno_working_color_space=" << s.reno_working_color_space << '\n';
+    f << "reno_hue_processor=" << s.reno_hue_processor << '\n';
+    f << "reno_gamma=" << s.reno_gamma << '\n';
+    f << "reno_lut_strength=" << s.reno_lut_strength << '\n';
+    f << "reno_custom_bloom=" << s.reno_custom_bloom << '\n';
+    f << "reno_hue_shift=" << s.reno_hue_shift << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
         f << "player_device_" << slot << '=' << s.player_devices[slot] << '\n';
         f << "pad_deadzone_l_" << slot << '=' << std::clamp(s.pad_left_deadzones[slot], 0, 34) << '\n';

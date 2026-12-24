@@ -615,6 +615,130 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         if (tt.depth) check_feedback(image_of(tt.depth));
     }
 
+    static const bool camera_trace =
+        std::getenv("NX_CAMERA_TRACE") != nullptr;
+
+    if (camera_trace && vs && t.color_count &&
+        t.colors[0] && t.depth &&
+        g_state.depth.depth_test) {
+
+        GpuImage* col = image_of(t.colors[0]);
+        GpuImage* dep = image_of(t.depth);
+
+        static uint64_t last_frame = UINT64_MAX;
+        static unsigned captured = 0;
+
+        uint64_t frame = g_frame.load();
+
+        if (col && dep &&
+            col->logical_width >= 1280 &&
+            col->logical_height >= 720 &&
+            col->width == dep->width &&
+            col->height == dep->height &&
+            frame % 60 == 0 &&
+            frame != last_frame &&
+            captured < 60) {
+
+            last_frame = frame;
+            ++captured;
+
+            log("DEPTHTRACE frame=%llu vs=%s format=%d guest_format=%u func=%u write=%u range=%g..%g size=%ux%u",
+                (unsigned long long)frame,
+                vs->hash.c_str(),
+                int(dep->format),
+                dep->nvn_format,
+                g_state.depth.depth_func,
+                g_state.depth.depth_write,
+                g_state.depth_near,
+                g_state.depth_far,
+                dep->width,
+                dep->height);
+
+            log("CAMTRACE frame=%llu vs=%s",
+                (unsigned long long)frame,
+                vs->hash.c_str());
+
+            for (int slot = 0; slot < 18; ++slot) {
+                const Range& u =
+                    g_state.uniforms[0][slot];
+
+                if (!u.address || u.size < 64)
+                    continue;
+
+                const float* f =
+                    reinterpret_cast<const float*>(
+                        guest_bytes(u.address));
+
+                if (!f) continue;
+
+                log("CAMTRACE slot=%d size=%llu",
+                    slot,
+                    (unsigned long long)u.size);
+
+                for (unsigned i = 0;
+                     i + 4 <= u.size / 4 && i < 128;
+                     i += 4) {
+                    log("CAMTRACE offset=%u %g %g %g %g",
+                        i * 4, f[i], f[i+1],
+                        f[i+2], f[i+3]);
+                }
+            }
+        }
+    }
+
+    static const bool real_depth_enabled = [] {
+        const char* e = std::getenv("NX_REAL_DEPTH");
+        return e && e[0] == '1';
+    }();
+
+    if (real_depth_enabled && vs &&
+
+        t.color_count && t.colors[0] && t.depth &&
+        g_state.depth.depth_test &&
+        g_state.depth.depth_write) {
+
+        GpuImage* col = image_of(t.colors[0]);
+        GpuImage* dep = image_of(t.depth);
+
+        if (col && dep &&
+            col->width == dep->width &&
+            col->height == dep->height &&
+            col->logical_width >= 1280 &&
+            col->logical_height >= 720 &&
+            dep->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+            temporal_set_depth(dep);
+
+            static const bool jitter_trace = [] {
+                const char* e = std::getenv("NX_JITTER_TRACE");
+                return e && e[0] == '1';
+            }();
+
+            if (jitter_trace) {
+                static std::set<std::string> seen;
+                if (seen.size() < 2000 &&
+                    seen.insert(vs->hash).second) {
+                    log("JITTERTRACE vs=%s size=%ux%u depth=%d write=%d",
+                        vs->hash.c_str(),
+                        col->width, col->height,
+                        int(g_state.depth.depth_test),
+                        int(g_state.depth.depth_write));
+                }
+            }
+            if (vs->hash == "5e44dd7e30015f0a" ||
+                vs->hash == "52146afe92a033e2" ||
+                vs->hash == "699f6c8b4c059ee1" ||
+                vs->hash == "aca3fc4804acb52a" ||
+                vs->hash == "db77090659b63bc8") {
+                const Range& u = g_state.uniforms[0][1];
+                if (u.address && u.size >= 160) {
+                    const auto* bytes = guest_bytes(u.address);
+                    if (bytes) temporal_camera_capture(dep, g_frame.load() + 1,
+                        reinterpret_cast<const float*>(bytes + 96));
+                }
+            }
+        }
+    }
+
     build_sets(cb, *shaders, layout, target_scale);
     // Vertex and index data before the pass begins: a range a dispatch of this submit wrote may need a GPU copy
     // (nvn_written.cpp), which cannot be recorded inside a pass.
@@ -1200,6 +1324,26 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     // upside down, which the post chain undid in some scenes and not in others: the first course showed a
     // mirrored sky.)
     vp.y += vp.height, vp.height = -vp.height;
+
+    if (tt.color_count && tt.colors[0] && tt.depth &&
+        g_state.depth.depth_test) {
+        GpuImage* jc = g_pass_images[0];
+        GpuImage* jd = g_pass_images[8];
+
+        if (jc && jd &&
+            jc->width == jd->width &&
+            jc->height == jd->height &&
+            jc->logical_width >= 1280 &&
+            jc->logical_height >= 720 &&
+            jd->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+
+            float jx, jy;
+            temporal_jitter(g_frame.load() + 1, jx, jy);
+
+            vp.x += jx;
+            vp.y += jy;
+        }
+    }
     VkRect2D sc{{0, 0}, g_pass_extent};
     if (g_state.has_scissor) {
         const bool uw_vp = viewport_image && viewport_image->uw;
@@ -1256,6 +1400,32 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         bool q = zero_draws_on() && zero_draws_begin(cb, vs->hash + " " + (fs ? fs->hash : std::string("-")));
         p_vkCmdDraw(cb, uint32_t(c.i[1]), uint32_t(std::max(1, c.i[3])), uint32_t(c.i[0]), uint32_t(c.i[2]));
         if (q) zero_draws_end(cb);
+    }
+    if (fs && hdr_output() &&
+        (fs->hash == "aebf8c1fc52bd301" ||
+         fs->hash == "68c55d15a4db4962") &&
+        t.color_count && t.colors[0] && g_pass_images[0]) {
+        g_pass_images[0]->reno_frame =
+            g_frame.load(std::memory_order_relaxed) + 1;
+    }
+    // Step163: log each original RenoDX donor draw once when tracing.
+    if (fs && hdr_output() && std::getenv("NX_RENO_TRACE") &&
+        (fs->hash == "68c55d15a4db4962" ||
+         fs->hash == "aebf8c1fc52bd301" ||
+         fs->hash == "88efd8e0218e2adf" ||
+         fs->hash == "9537976e6802350a" ||
+         fs->hash == "fe7ce0285a018e4f" ||
+         fs->hash == "38c71c03bc8eabec" ||
+         fs->hash == "485c893110bfbf82" ||
+         fs->hash == "1a2cf34f1ef5932e" ||
+         fs->hash == "da0630bf71605dd2" ||
+         fs->hash == "52ddca95305e1ada" ||
+         fs->hash == "b364495e7aab157b" ||
+         fs->hash == "a43dc40cf4be9e37" ||
+         fs->hash == "3fa376a0e76e7ffb")) {
+        static std::set<std::string> seen;
+        if (seen.insert(fs->hash).second)
+            log("nvn/reno-use: %s", fs->hash.c_str());
     }
     g_stats.done++;
     g_pass_written |= ((1u << t.color_count) - 1) | (g_state.depth.depth_write || g_state.depth.stencil_test ? 1u << 8 : 0);
@@ -1429,3 +1599,9 @@ uint64_t draw_take_dump_request() {
 }
 
 }  // namespace nx::nvn
+
+
+
+
+
+

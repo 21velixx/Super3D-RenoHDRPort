@@ -64,7 +64,7 @@ else()
     set(NX_GLSL_TOOL "${NX_GLSLANG}")
     set(NX_GLSL_ARGS -V --target-env vulkan1.0 -x -o)
 endif()
-foreach(shader astc_decode.comp bc3_encode.comp hdr_present.vert hdr_present.frag post/resample.comp)
+foreach(shader astc_decode.comp bc3_encode.comp hdr_present.vert hdr_present.frag post/resample.comp mv_flow.comp mv_upsample.comp temporal_resolve.comp)
     set(out "${NX_SHADER_OUT}/${shader}.inc")
     add_custom_command(OUTPUT "${out}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${NX_SHADER_OUT}"
@@ -315,6 +315,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_pipeline.cpp
     runtime/src/nvn/nvn_dummy.cpp
     runtime/src/nvn/nvn_fsr.cpp
+    runtime/src/nvn/nvn_temporal.cpp
     runtime/src/nvn/nvn_fxaa.cpp
     runtime/src/nvn/nvn_compare_twin.cpp
     runtime/src/nvn/nvn_pipeline_cache.cpp
@@ -362,6 +363,11 @@ set_source_files_properties(runtime/src/nvn/nvn_fsr.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/fsr1")
 set_source_files_properties(runtime/src/overlay/overlay_vk.cpp PROPERTIES
     COMPILE_DEFINITIONS "IMGUI_IMPL_VULKAN_NO_PROTOTYPES")
+if(WIN32)
+    set_source_files_properties(runtime/src/nvn/nvn_temporal.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/dlss/include"
+        COMPILE_DEFINITIONS "NX_HAVE_DLSS_DYN=1")
+endif()
 file(GLOB NX_GAME_SOURCES CONFIGURE_DEPENDS "${NX_GAME_DIR}/*.cpp")
 list(APPEND NX_RUNTIME_SOURCES ${NX_GAME_SOURCES} ${NX_SHADER_SOURCES} runtime/src/gamelib.cpp)
 if(NX_GAME_LIBRARY OR NX_GAME STREQUAL "sm3dw" OR NX_GAME STREQUAL "super3d")
@@ -566,7 +572,7 @@ else()
         if(NX_GAME STREQUAL "sm3dw" OR NX_GAME STREQUAL "super3d")
             file(TO_CMAKE_PATH "${CMAKE_SOURCE_DIR}/assets/super3d_app.ico" WONDER_APP_ICON_PATH)
             configure_file(assets/wonder_app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/super3d_app.rc" @ONLY)
-            target_sources(${NX_GAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/super3d_app.rc")
+            # target_sources(${NX_GAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/super3d_app.rc")
         elseif(NX_GAME STREQUAL "wonder")
             file(TO_CMAKE_PATH "${CMAKE_SOURCE_DIR}/assets/wonder_app.ico" WONDER_APP_ICON_PATH)
             configure_file(assets/wonder_app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/wonder_app.rc" @ONLY)
@@ -606,3 +612,5 @@ endif()
 if(NX_CPU_DISPATCH)
     include(cmake/CpuDispatch.cmake)
 endif()
+
+

@@ -191,8 +191,10 @@ struct SupportBuffer {
     float render_scale[73][4];    // 0x0c0 x only: [0] render target, [1..64] textures, [65..72] images
     int32_t tfe_offset[4];        // 0x550 transform feedback emulation (unused: no transform feedback)
     int32_t tfe_vertex_count[4];  // 0x560
+    float renodx[24];             // 0x570: 21 parameters + padding
 };
-static_assert(sizeof(SupportBuffer) == 0x570, "Ryujinx SupportBuffer is 1392 bytes");
+static_assert(sizeof(SupportBuffer) == 0x5D0, "Extended RenoDX support buffer");
+static_assert(offsetof(SupportBuffer, renodx) == 0x570);
 static_assert(offsetof(SupportBuffer, is_bgra) == 0x10 && offsetof(SupportBuffer, viewport_inverse) == 0x90 &&
                   offsetof(SupportBuffer, viewport_size) == 0xa0 && offsetof(SupportBuffer, frag_scale_count) == 0xb0 &&
                   offsetof(SupportBuffer, render_scale) == 0xc0 && offsetof(SupportBuffer, tfe_offset) == 0x550 &&

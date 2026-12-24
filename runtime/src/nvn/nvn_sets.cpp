@@ -533,6 +533,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         // Neutral: false, nothing written, the block is what it was without HDR.
         if (float grade[8]; hdr_grading(grade))
             std::memcpy(out.tfe_offset, grade, 16), std::memcpy(out.tfe_vertex_count, grade + 4, 16);
+        hdr_renodx_parameters(out.renodx);
         uint32_t fragment_count = 0;
         for (const auto& [stage, binding] : layout.sampled)
             if (stage->stage == ShaderStage::Fragment) fragment_count = std::max(fragment_count, binding->binding % 128 + 1);

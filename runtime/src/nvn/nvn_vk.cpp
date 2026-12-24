@@ -160,6 +160,11 @@ bool init() {
     // HDR output (nvn_hdr.cpp) asks the surface for scRGB: the colour spaces beyond sRGB come with this extension.
     if (hdr_wanted() && has_extension(iext, "VK_EXT_swapchain_colorspace"))
         exts.push_back("VK_EXT_swapchain_colorspace"), g_colorspace_ext = true;
+    if (has_extension(iext, "VK_KHR_get_physical_device_properties2"))
+        exts.push_back("VK_KHR_get_physical_device_properties2");
+    if (has_extension(iext, "VK_KHR_external_memory_capabilities"))
+        exts.push_back("VK_KHR_external_memory_capabilities");
+
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = nx::game::kInfo.title;
     app.apiVersion = VK_API_VERSION_1_3;
@@ -338,12 +343,45 @@ bool init() {
     // Of 1.1 and 1.2, only what the translated shaders and samplers use (they are valid only with it enabled):
     // shaderDrawParameters, for the BaseInstance/BaseVertex the shaders take the instance and vertex ids relative to;
     // samplerMirrorClampToEdge, for NVN's mirror-clamp wrap modes (nvn_sampler.cpp).
+    for (const char* ext : {
+        "VK_NVX_binary_import",
+        "VK_NVX_image_view_handle",
+        "VK_KHR_push_descriptor",
+        "VK_KHR_buffer_device_address"}) {
+        if (has_extension(dext, ext))
+            dexts.push_back(ext);
+    }
+
     VkBool32 mirror_clamp = f12.samplerMirrorClampToEdge, draw_params = f11.shaderDrawParameters;
     VkBool32 timeline_sem = g_nv_reflex ? f12.timelineSemaphore : VK_FALSE;
+    VkBool32 dlss_shaderFloat16 = f12.shaderFloat16;
+    VkBool32 dlss_bufferDeviceAddress = f12.bufferDeviceAddress;
+    VkBool32 dlss_descriptorIndexing = f12.descriptorIndexing;
+    VkBool32 dlss_shaderInputAttachmentArrayDynamicIndexing = f12.shaderInputAttachmentArrayDynamicIndexing;
+    VkBool32 dlss_shaderUniformTexelBufferArrayDynamicIndexing = f12.shaderUniformTexelBufferArrayDynamicIndexing;
+    VkBool32 dlss_shaderStorageTexelBufferArrayDynamicIndexing = f12.shaderStorageTexelBufferArrayDynamicIndexing;
+    VkBool32 dlss_shaderUniformBufferArrayNonUniformIndexing = f12.shaderUniformBufferArrayNonUniformIndexing;
+    VkBool32 dlss_shaderSampledImageArrayNonUniformIndexing = f12.shaderSampledImageArrayNonUniformIndexing;
+    VkBool32 dlss_shaderStorageBufferArrayNonUniformIndexing = f12.shaderStorageBufferArrayNonUniformIndexing;
+    VkBool32 dlss_shaderStorageImageArrayNonUniformIndexing = f12.shaderStorageImageArrayNonUniformIndexing;
+    VkBool32 dlss_runtimeDescriptorArray = f12.runtimeDescriptorArray;
     f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, f12.pNext};
+    f12.shaderFloat16 = dlss_shaderFloat16;
+    f12.bufferDeviceAddress = dlss_bufferDeviceAddress;
+    f12.descriptorIndexing = dlss_descriptorIndexing;
+    f12.shaderInputAttachmentArrayDynamicIndexing = dlss_shaderInputAttachmentArrayDynamicIndexing;
+    f12.shaderUniformTexelBufferArrayDynamicIndexing = dlss_shaderUniformTexelBufferArrayDynamicIndexing;
+    f12.shaderStorageTexelBufferArrayDynamicIndexing = dlss_shaderStorageTexelBufferArrayDynamicIndexing;
+    f12.shaderUniformBufferArrayNonUniformIndexing = dlss_shaderUniformBufferArrayNonUniformIndexing;
+    f12.shaderSampledImageArrayNonUniformIndexing = dlss_shaderSampledImageArrayNonUniformIndexing;
+    f12.shaderStorageBufferArrayNonUniformIndexing = dlss_shaderStorageBufferArrayNonUniformIndexing;
+    f12.shaderStorageImageArrayNonUniformIndexing = dlss_shaderStorageImageArrayNonUniformIndexing;
+    f12.runtimeDescriptorArray = dlss_runtimeDescriptorArray;
     f12.samplerMirrorClampToEdge = mirror_clamp;
     f12.timelineSemaphore = timeline_sem;
+    VkBool32 dlss_s16 = f11.storageBuffer16BitAccess;
     f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, f11.pNext};
+    f11.storageBuffer16BitAccess = dlss_s16;
     f11.shaderDrawParameters = draw_params;
     log("nvn/vk: samplerMirrorClampToEdge %u, shaderDrawParameters %u", mirror_clamp, draw_params);
     g_depth_clip_control = fclip.depthClipControl;
@@ -525,6 +563,7 @@ bool make_swapchain() {
         present_pass_release();
         overlay::release();
         hdr_release();
+        temporal_release();
         fsr_release();
         fxaa_release();
         p_vkDestroySwapchainKHR(g_device, g_swapchain, nullptr);
@@ -672,6 +711,13 @@ std::recursive_mutex& gpu_lock() { return g_gpu; }
 VkDevice vk_device() { return g_device; }
 VkInstance vk_instance() { return g_instance; }
 void* vk_gipa() { return g_gipa; }
+
+void* vk_gdpa() {
+    if (!g_gipa || !g_instance) return nullptr;
+    auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(g_gipa);
+    return reinterpret_cast<void*>(
+        gipa(g_instance, "vkGetDeviceProcAddr"));
+}
 VkPhysicalDevice vk_physical() { return g_physical; }
 VkQueue vk_queue() { return g_queue; }
 uint32_t vk_queue_family() { return g_family; }
@@ -1135,6 +1181,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         present_pass_release();
         overlay::release();
         hdr_release();
+        temporal_release();
         fsr_release();
         fxaa_release();
         if (g_swapchain) p_vkDestroySwapchainKHR(g_device, g_swapchain, nullptr);
@@ -1152,6 +1199,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         present_pass_release();
         overlay::release();
         hdr_release();
+        temporal_release();
         fsr_release();
         fxaa_release();
         p_vkDestroySwapchainKHR(g_device, g_swapchain, nullptr);
@@ -1202,7 +1250,52 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     const uint64_t cur_frame = g_frame.load(std::memory_order_relaxed);
     GpuImage* in = src && !drawn && !fxaa_applied_for(cur_frame) ? fxaa_record(g_cb, *src) : nullptr;
     if (!in) in = src;
-    const bool upscaled = in && !drawn && fsr_record(g_cb, *in, dst, g_sc_extent, crop);
+    const char* dlss_env = std::getenv("NX_DLSS");
+    const bool dlss_on = dlss_env && dlss_env[0] == '1';
+
+    static const bool reno_trace =
+        std::getenv("NX_RENO_TRACE") != nullptr;
+
+    if (reno_trace && hdr_dst && src) {
+        const bool matched = src->reno_frame == cur_frame + 1;
+        static int previous = -1;
+        static unsigned samples = 0;
+
+        if (previous != int(matched) || (++samples % 300 == 0)) {
+            log("nvn/reno-track: %s frame=%llu tagged=%llu size=%ux%u",
+                matched ? "MATCH" : "MISS",
+                (unsigned long long)(cur_frame + 1),
+                (unsigned long long)src->reno_frame,
+                src->width, src->height);
+            previous = int(matched);
+        }
+    }
+
+    bool temporal_done = false;
+
+    const char* hdr_dlss_env = std::getenv("NX_DLSS_HDR");
+    const bool hdr_dlss_on =
+        hdr_dlss_env && hdr_dlss_env[0] == '1';
+
+    if (dlss_on && src && !drawn &&
+        ((!hdr_dst && !g_sc_hdr.load()) ||
+         (hdr_dlss_on && hdr_dst &&
+          src->format == VK_FORMAT_R16G16B16A16_SFLOAT)) &&
+        src->width <= g_sc_extent.width &&
+        src->height <= g_sc_extent.height &&
+        src->width >= 1280 &&
+        src->height >= 720 &&
+        std::abs(float(src->width) / float(src->height) -
+                 float(g_sc_extent.width) / float(g_sc_extent.height)) < 0.01f) {
+
+        temporal_done = temporal_upscale_record(
+            g_cb, 5, 0.0f, *src, dst,
+            g_sc_extent, 0, 0, g_sc_extent);
+    }
+
+    const bool upscaled = temporal_done ||
+        (in && !drawn &&
+         fsr_record(g_cb, *in, dst, g_sc_extent, crop));
     if (in && !drawn && !upscaled) transition(g_cb, *in, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     if (in && !drawn && !upscaled) {
@@ -1346,3 +1439,6 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
 }
 
 }  // namespace nx::nvn
+
+
+

@@ -146,3 +146,27 @@ This project is licensed under the **MIT License** — see [LICENSE](LICENSE) fo
 - **Vulkan compatibility** — Intel desktop GPUs use static uniform buffers with pipelined submissions. NVIDIA keeps dynamic buffers by default. Try `NX_NVIDIA_STATIC_UBO=1` for driver issues. The first launch after switching may rebuild graphics pipelines.
 - **Renderer CPU timings** — Set `NX_REPLAY_PROFILE=1` before launch. Look for `replay CPU phase` in `nx.log` after 600 frames. Draw and compute totals include nested phases, so do not sum them.
 - **LAN** — Use matching builds. The connection test requires both launchers or games to be open with each other configured. Copy your IP with the button next to the resolved address. A successful ping does not guarantee that the gameplay port is reachable.
+
+## RenoDX HDR Port
+
+Experimental native RenoDX HDR integration for Super3D.
+
+### Credits
+
+- [vfjoo888](https://github.com/vfjoo888/Super3D) - Original Super3D recompilation project.
+- [souperman9](https://gamebanana.com/mods/693904) - Original game-specific RenoDX HDR mod.
+- [ShortFuse](https://github.com/clshortfuse/renodx) - Creator of RenoDX.
+- Ritsu - Creator of RenoVK.
+- All original upstream and third-party contributors.
+- 21velixx - AI-assisted porting and manual testing.
+
+This port was largely vibe-coded using ChatGPT and has not been
+tested throughout the entire game.
+
+### Experimental Status
+
+The source contains unfinished DLSS and temporal rendering code.
+DLSS is not supported by this release and should remain disabled.
+
+This is an unofficial experimental fork.
+

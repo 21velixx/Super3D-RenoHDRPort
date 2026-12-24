@@ -94,6 +94,19 @@ struct PcMenuState {
     int hdr_highlights = 100, hdr_highlight_start = 100;  // percent
     int hdr_sdr_eotf = 1;                                 // 0 sRGB, 1 gamma 2.2, 2 gamma 2.4
     int hdr_exposure = 100, hdr_contrast = 100, hdr_shadows = 100, hdr_saturation = 100, hdr_highlight_saturation = 100;
+    int reno_graphics_white = 203;
+    int reno_tone_map_type = 1;
+    int reno_sdr_blend = 0;
+    int reno_blowout = 0;
+    int reno_flare = 0;
+    int reno_hue_correction = 0;
+    int reno_tone_map_hue_shift = 0;
+    int reno_working_color_space = 0;
+    int reno_hue_processor = 0;
+    int reno_gamma = 1;
+    int reno_lut_strength = 100;
+    int reno_custom_bloom = 100;
+    int reno_hue_shift = 50;
     int anisotropy = 0;        // overlay menu: 0 the game's, else 2..16
     int shadow_scale = 1;      // overlay menu: 1, 2, 4
     int rumble = 100;          // overlay menu: rumble strength, percent

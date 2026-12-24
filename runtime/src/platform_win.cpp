@@ -478,6 +478,19 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.hdr_highlights = s.hdr_highlights, o.hdr_highlight_start = s.hdr_highlight_start, o.hdr_sdr_eotf = s.hdr_sdr_eotf;
     o.hdr_exposure = s.hdr_exposure, o.hdr_contrast = s.hdr_contrast, o.hdr_shadows = s.hdr_shadows;
     o.hdr_saturation = s.hdr_saturation, o.hdr_highlight_saturation = s.hdr_highlight_saturation;
+    o.reno_graphics_white = s.reno_graphics_white;
+    o.reno_tone_map_type = s.reno_tone_map_type;
+    o.reno_sdr_blend = s.reno_sdr_blend;
+    o.reno_blowout = s.reno_blowout;
+    o.reno_flare = s.reno_flare;
+    o.reno_hue_correction = s.reno_hue_correction;
+    o.reno_tone_map_hue_shift = s.reno_tone_map_hue_shift;
+    o.reno_working_color_space = s.reno_working_color_space;
+    o.reno_hue_processor = s.reno_hue_processor;
+    o.reno_gamma = s.reno_gamma;
+    o.reno_lut_strength = s.reno_lut_strength;
+    o.reno_custom_bloom = s.reno_custom_bloom;
+    o.reno_hue_shift = s.reno_hue_shift;
     for (size_t i = 0; i < kPcControlCount; ++i)
         o.keyboard_bindings[i] = s.keyboard_bindings[i], o.controller_bindings[i] = s.controller_bindings[i];
     for (size_t i = 0; i < kPcHotkeyCount; ++i) o.hotkey_bindings[i] = s.hotkey_bindings[i];
@@ -523,6 +536,19 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.hdr_highlights = o.hdr_highlights, s.hdr_highlight_start = o.hdr_highlight_start, s.hdr_sdr_eotf = o.hdr_sdr_eotf;
     s.hdr_exposure = o.hdr_exposure, s.hdr_contrast = o.hdr_contrast, s.hdr_shadows = o.hdr_shadows;
     s.hdr_saturation = o.hdr_saturation, s.hdr_highlight_saturation = o.hdr_highlight_saturation;
+    s.reno_graphics_white = o.reno_graphics_white;
+    s.reno_tone_map_type = o.reno_tone_map_type;
+    s.reno_sdr_blend = o.reno_sdr_blend;
+    s.reno_blowout = o.reno_blowout;
+    s.reno_flare = o.reno_flare;
+    s.reno_hue_correction = o.reno_hue_correction;
+    s.reno_tone_map_hue_shift = o.reno_tone_map_hue_shift;
+    s.reno_working_color_space = o.reno_working_color_space;
+    s.reno_hue_processor = o.reno_hue_processor;
+    s.reno_gamma = o.reno_gamma;
+    s.reno_lut_strength = o.reno_lut_strength;
+    s.reno_custom_bloom = o.reno_custom_bloom;
+    s.reno_hue_shift = o.reno_hue_shift;
     for (size_t i = 0; i < kPcControlCount; ++i)
         s.keyboard_bindings[i] = o.keyboard_bindings[i], s.controller_bindings[i] = o.controller_bindings[i];
     for (size_t i = 0; i < kPcHotkeyCount; ++i) s.hotkey_bindings[i] = o.hotkey_bindings[i];
@@ -702,7 +728,20 @@ static void save_pc_settings() {
          << "\nhdr_sdr_eotf=" << g_pc_settings.hdr_sdr_eotf << "\nhdr_exposure=" << g_pc_settings.hdr_exposure
          << "\nhdr_contrast=" << g_pc_settings.hdr_contrast << "\nhdr_shadows=" << g_pc_settings.hdr_shadows
          << "\nhdr_saturation=" << g_pc_settings.hdr_saturation
-         << "\nhdr_highlight_saturation=" << g_pc_settings.hdr_highlight_saturation << '\n';
+         << "\nhdr_highlight_saturation=" << g_pc_settings.hdr_highlight_saturation
+         << "\nreno_graphics_white=" << g_pc_settings.reno_graphics_white
+         << "\nreno_tone_map_type=" << g_pc_settings.reno_tone_map_type
+         << "\nreno_sdr_blend=" << g_pc_settings.reno_sdr_blend
+         << "\nreno_blowout=" << g_pc_settings.reno_blowout
+         << "\nreno_flare=" << g_pc_settings.reno_flare
+         << "\nreno_hue_correction=" << g_pc_settings.reno_hue_correction
+         << "\nreno_tone_map_hue_shift=" << g_pc_settings.reno_tone_map_hue_shift
+         << "\nreno_working_color_space=" << g_pc_settings.reno_working_color_space
+         << "\nreno_hue_processor=" << g_pc_settings.reno_hue_processor
+         << "\nreno_gamma=" << g_pc_settings.reno_gamma
+         << "\nreno_lut_strength=" << g_pc_settings.reno_lut_strength
+         << "\nreno_custom_bloom=" << g_pc_settings.reno_custom_bloom
+         << "\nreno_hue_shift=" << g_pc_settings.reno_hue_shift << '\n';
     file << "keyboard_separate=" << g_pc_settings.keyboard_separate << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
         file << "player_device_" << slot << '=' << g_pc_settings.player_devices[slot] << '\n';
@@ -849,20 +888,46 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             state.pad_right_deadzones.fill(std::clamp(value, 0, 34));
         else if (std::sscanf(line.c_str(), "vsync=%d", &value) == 1) state.vsync = std::clamp(value, 0, 3);
         else if (std::sscanf(line.c_str(), "hdr=%d", &value) == 1) state.hdr = value != 0;
-        else if (std::sscanf(line.c_str(), "hdr_peak=%d", &value) == 1) state.hdr_peak = std::clamp(value, 400, 10000);
+        else if (std::sscanf(line.c_str(), "hdr_peak=%d", &value) == 1) state.hdr_peak = std::clamp(value, 48, 4000);
         else if (std::sscanf(line.c_str(), "hdr_paper_white=%d", &value) == 1)
-            state.hdr_paper_white = std::clamp(value, 80, 500);
+            state.hdr_paper_white = std::clamp(value, 48, 500);
         else if (std::sscanf(line.c_str(), "hdr_highlights=%d", &value) == 1)
-            state.hdr_highlights = std::clamp(value, 0, 300);
+            state.hdr_highlights = std::clamp(value, 0, 200);
         else if (std::sscanf(line.c_str(), "hdr_highlight_start=%d", &value) == 1)
             state.hdr_highlight_start = std::clamp(value, 50, 300);
         else if (std::sscanf(line.c_str(), "hdr_sdr_eotf=%d", &value) == 1) state.hdr_sdr_eotf = std::clamp(value, 0, 2);
-        else if (std::sscanf(line.c_str(), "hdr_exposure=%d", &value) == 1) state.hdr_exposure = std::clamp(value, 25, 300);
-        else if (std::sscanf(line.c_str(), "hdr_contrast=%d", &value) == 1) state.hdr_contrast = std::clamp(value, 25, 200);
-        else if (std::sscanf(line.c_str(), "hdr_shadows=%d", &value) == 1) state.hdr_shadows = std::clamp(value, 25, 175);
-        else if (std::sscanf(line.c_str(), "hdr_saturation=%d", &value) == 1) state.hdr_saturation = std::clamp(value, 0, 300);
+        else if (std::sscanf(line.c_str(), "hdr_exposure=%d", &value) == 1) state.hdr_exposure = std::clamp(value, 0, 200);
+        else if (std::sscanf(line.c_str(), "hdr_contrast=%d", &value) == 1) state.hdr_contrast = std::clamp(value, 0, 200);
+        else if (std::sscanf(line.c_str(), "hdr_shadows=%d", &value) == 1) state.hdr_shadows = std::clamp(value, 0, 200);
+        else if (std::sscanf(line.c_str(), "hdr_saturation=%d", &value) == 1) state.hdr_saturation = std::clamp(value, 0, 200);
         else if (std::sscanf(line.c_str(), "hdr_highlight_saturation=%d", &value) == 1)
-            state.hdr_highlight_saturation = std::clamp(value, 0, 300);
+            state.hdr_highlight_saturation = std::clamp(value, 0, 200);
+        else if (std::sscanf(line.c_str(), "reno_graphics_white=%d", &value) == 1)
+            state.reno_graphics_white = value == 0 ? 203 : std::clamp(value, 48, 500);
+        else if (std::sscanf(line.c_str(), "reno_tone_map_type=%d", &value) == 1)
+            state.reno_tone_map_type = std::clamp(value, 0, 1);
+        else if (std::sscanf(line.c_str(), "reno_sdr_blend=%d", &value) == 1)
+            state.reno_sdr_blend = std::clamp(value, 0, 100);
+        else if (std::sscanf(line.c_str(), "reno_blowout=%d", &value) == 1)
+            state.reno_blowout = std::clamp(value, 0, 100);
+        else if (std::sscanf(line.c_str(), "reno_flare=%d", &value) == 1)
+            state.reno_flare = std::clamp(value, 0, 100);
+        else if (std::sscanf(line.c_str(), "reno_hue_correction=%d", &value) == 1)
+            state.reno_hue_correction = std::clamp(value, 0, 100);
+        else if (std::sscanf(line.c_str(), "reno_tone_map_hue_shift=%d", &value) == 1)
+            state.reno_tone_map_hue_shift = std::clamp(value, -100, 100);
+        else if (std::sscanf(line.c_str(), "reno_working_color_space=%d", &value) == 1)
+            state.reno_working_color_space = std::clamp(value, 0, 3);
+        else if (std::sscanf(line.c_str(), "reno_hue_processor=%d", &value) == 1)
+            state.reno_hue_processor = std::clamp(value, 0, 3);
+        else if (std::sscanf(line.c_str(), "reno_gamma=%d", &value) == 1)
+            state.reno_gamma = std::clamp(value, 0, 2);
+        else if (std::sscanf(line.c_str(), "reno_lut_strength=%d", &value) == 1)
+            state.reno_lut_strength = std::clamp(value, 0, 100);
+        else if (std::sscanf(line.c_str(), "reno_custom_bloom=%d", &value) == 1)
+            state.reno_custom_bloom = std::clamp(value, 0, 100);
+        else if (std::sscanf(line.c_str(), "reno_hue_shift=%d", &value) == 1)
+            state.reno_hue_shift = std::clamp(value, 0, 100);
         else if (std::sscanf(line.c_str(), "low_latency=%d", &value) == 1) state.low_latency = value != 0;
         else if (std::sscanf(line.c_str(), "early_submit=%d", &value) == 1)
             state.early_submit = value >= 0 && value <= 2 ? value : 0;
@@ -1071,6 +1136,7 @@ static void apply_loaded_pc_settings(const PcMenuState& state) {
     nx::nvn::set_hdr(state.hdr != 0, state.hdr_peak, state.hdr_paper_white, state.hdr_highlights,
                      state.hdr_highlight_start);
     nx::nvn::set_hdr_sdr_eotf(state.hdr_sdr_eotf);
+    { const int values[] = {state.reno_graphics_white, state.reno_tone_map_type, state.reno_sdr_blend, state.reno_blowout, state.reno_flare, state.reno_hue_correction, state.reno_tone_map_hue_shift, state.reno_working_color_space, state.reno_hue_processor, state.reno_gamma, state.reno_lut_strength, state.reno_custom_bloom, state.reno_hue_shift}; nx::nvn::set_renodx_advanced(values); }
     nx::nvn::set_hdr_grading(state.hdr_exposure, state.hdr_contrast, state.hdr_shadows, state.hdr_saturation,
                              state.hdr_highlight_saturation);
     const WinMonitorInfo init_mon = target_win_monitor(state.monitor);
@@ -1364,6 +1430,7 @@ static void apply_pc_menu(const PcMenuState& state, bool persist) {
     nx::nvn::set_hdr(g_pc_settings.hdr != 0, g_pc_settings.hdr_peak, g_pc_settings.hdr_paper_white,
                      g_pc_settings.hdr_highlights, g_pc_settings.hdr_highlight_start);
     nx::nvn::set_hdr_sdr_eotf(g_pc_settings.hdr_sdr_eotf);
+    { const int values[] = {g_pc_settings.reno_graphics_white, g_pc_settings.reno_tone_map_type, g_pc_settings.reno_sdr_blend, g_pc_settings.reno_blowout, g_pc_settings.reno_flare, g_pc_settings.reno_hue_correction, g_pc_settings.reno_tone_map_hue_shift, g_pc_settings.reno_working_color_space, g_pc_settings.reno_hue_processor, g_pc_settings.reno_gamma, g_pc_settings.reno_lut_strength, g_pc_settings.reno_custom_bloom, g_pc_settings.reno_hue_shift}; nx::nvn::set_renodx_advanced(values); }
     nx::nvn::set_hdr_grading(g_pc_settings.hdr_exposure, g_pc_settings.hdr_contrast, g_pc_settings.hdr_shadows,
                              g_pc_settings.hdr_saturation, g_pc_settings.hdr_highlight_saturation);
     const WinMonitorInfo target_mon = target_win_monitor(g_pc_settings.monitor);

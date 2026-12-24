@@ -1142,54 +1142,55 @@ static_assert(std::size(kHdrGradeText) == std::size(kLabels));
 // HDR rows of the Video tab. The toggle applies after a restart (nvn_hdr.cpp reads it once); the other four apply live.
 void hdr_rows(Settings& s, int lang) {
     const char* const* t = kHdrText[lang];
-    rows::section(t[0]);
+    rows::section("RenoDX HDR");
     bool on = s.hdr != 0;
-    const char* toggle_desc = t[2];
-    char not_active[1024];
-    if (on && !nvn::hdr_output()) {  // asked for, but the swapchain is SDR (Windows HDR off, or a restart pending)
-        std::snprintf(not_active, sizeof not_active, "%s\n\n%s", t[2], t[4]);
-        toggle_desc = not_active;
-    }
-    if (rows::toggle(t[1], &on, kDefaults.hdr != 0, toggle_desc)) s.hdr = on ? 1 : 0, settings_changed(true), ui::notify(t[3]);
-    if (!on) return;  // the HDR settings only show while HDR output is on, so the menu stays short without it
+    if (rows::toggle("Enable HDR", &on, kDefaults.hdr != 0,
+                     "Enable RenoDX HDR output. Requires Windows HDR. Restart to apply."))
+        s.hdr = on ? 1 : 0, settings_changed(true), ui::notify(t[3]);
+    if (!on) return;
     rows::indent(1);
-    if (!on) rows::disable_next();
-    if (rows::integer(t[5], &s.hdr_peak, 400, 4000, 50, kDefaults.hdr_peak, "%d nits", t[6])) settings_changed(true);
-    if (!on) rows::disable_next();
-    if (rows::integer(t[7], &s.hdr_paper_white, 80, 500, 1, kDefaults.hdr_paper_white, "%d nits", t[8]))
+    if (s.reno_graphics_white == 0) { s.reno_graphics_white = 203; settings_changed(true); }
+    const char* const modes[] = {"Vanilla", "RenoDRT"};
+    if (rows::choice("Tone Mapper", &s.reno_tone_map_type, modes, 2, kDefaults.reno_tone_map_type,
+                     "Original RenoDX tone mapping selection."))
         settings_changed(true);
-    if (!on) rows::disable_next();
-    {
-        // The net look of an SDR display (kHdrGradeText 0..4).
-        const char* const* gt = kHdrGradeText[lang];
-        const char* const eotf_names[] = {gt[2], gt[3], gt[4]};
-        if (rows::choice(gt[0], &s.hdr_sdr_eotf, eotf_names, 3, kDefaults.hdr_sdr_eotf, gt[1]))
-            settings_changed(true);
-    }
-    if (!on) rows::disable_next();
-    if (rows::integer(t[9], &s.hdr_highlights, 0, 300, 5, kDefaults.hdr_highlights, "%d%%", t[10])) settings_changed(true);
-    if (!on || s.hdr_highlights == 0) rows::disable_next();
-    if (rows::integer(t[11], &s.hdr_highlight_start, 50, 300, 5, kDefaults.hdr_highlight_start, "%d%%", t[12]))
+    if (rows::integer("Peak Brightness", &s.hdr_peak, 48, 4000, 1, kDefaults.hdr_peak, "%d nits", "Display peak brightness."))
         settings_changed(true);
-    // Scene grading (kHdrGradeText 5..14). It changes the 3D picture only: the HUD, menus and title screen are not
-    // graded. 100% is neutral for all of them (the game's own look).
-    struct GradeRow {
-        int Settings::*value;
-        int lo, hi, def;
+    if (rows::integer("Game Brightness", &s.hdr_paper_white, 48, 500, 1, kDefaults.hdr_paper_white, "%d nits", "Diffuse white in nits."))
+        settings_changed(true);
+    if (rows::integer("UI Brightness", &s.reno_graphics_white, 48, 500, 1, kDefaults.reno_graphics_white, "%d nits", "Graphics white in nits."))
+        settings_changed(true);
+    const char* const gamma[] = {"Off", "2.2", "BT.1886"};
+    if (rows::choice("Gamma Correction", &s.reno_gamma, gamma, 3, kDefaults.reno_gamma, "RenoDX display EOTF emulation."))
+        settings_changed(true);
+
+    rows::section("Color Grading");
+    const struct GradeRow { const char* label; int Settings::*value; } grades[] = {
+        {"Highlights", &Settings::hdr_highlights},
+        {"Shadows", &Settings::hdr_shadows},
+        {"Contrast", &Settings::hdr_contrast},
+        {"Saturation", &Settings::hdr_saturation},
+        {"Highlight Saturation", &Settings::hdr_highlight_saturation},
     };
-    const GradeRow grade_rows[] = {
-        {&Settings::hdr_exposure, 25, 300, kDefaults.hdr_exposure},
-        {&Settings::hdr_contrast, 25, 200, kDefaults.hdr_contrast},
-        {&Settings::hdr_shadows, 25, 175, kDefaults.hdr_shadows},
-        {&Settings::hdr_saturation, 0, 300, kDefaults.hdr_saturation},
-        {&Settings::hdr_highlight_saturation, 0, 300, kDefaults.hdr_highlight_saturation},
-    };
-    const char* const* gr = kHdrGradeText[lang];
-    for (size_t k = 0; k < std::size(grade_rows); k++) {
-        const GradeRow& r = grade_rows[k];
-        if (rows::integer(gr[5 + 2 * k], &(s.*r.value), r.lo, r.hi, 5, r.def, "%d%%", gr[6 + 2 * k]))
-            settings_changed(true);
+    if (rows::integer("Exposure", &s.hdr_exposure, 0, 200, 1, kDefaults.hdr_exposure, "%d%%", "100% = original exposure 1.00."))
+        settings_changed(true);
+    for (const auto& r : grades) {
+        int value = (s.*r.value) / 2;
+        if (rows::integer(r.label, &value, 0, 100, 1, (kDefaults.*r.value) / 2, "%d%%", "Original RenoDX grading: 50% is neutral."))
+            s.*r.value = value * 2, settings_changed(true);
     }
+    if (rows::integer("SDR Blowout", &s.reno_blowout, 0, 100, 1, kDefaults.reno_blowout, "%d%%", "Original RenoDX SDR blowout."))
+        settings_changed(true);
+    if (rows::integer("Flare", &s.reno_flare, 0, 100, 1, kDefaults.reno_flare, "%d%%", "Original RenoDX flare."))
+        settings_changed(true);
+    if (rows::integer("Hue Shift", &s.reno_hue_shift, 0, 100, 1, kDefaults.reno_hue_shift, "%d%%", "Original RenoDX hue shift; default 50%."))
+        settings_changed(true);
+
+    rows::section("Effects");
+    if (rows::integer("LUT Strength", &s.reno_lut_strength, 0, 100, 1, kDefaults.reno_lut_strength, "%d%%", "Only affects levels using the replaced LUT shader."))
+        settings_changed(true);
+    if (rows::integer("Bloom", &s.reno_custom_bloom, 0, 100, 1, kDefaults.reno_custom_bloom, "%d%%", "Controls the game's bloom in RenoDX shaders."))
+        settings_changed(true);
     rows::indent(-1);
 }
 #endif
@@ -1418,6 +1419,19 @@ void video(MenuContext& c, const Labels& l) {
             s.hdr_exposure = kDefaults.hdr_exposure, s.hdr_contrast = kDefaults.hdr_contrast;
             s.hdr_shadows = kDefaults.hdr_shadows, s.hdr_saturation = kDefaults.hdr_saturation;
             s.hdr_highlight_saturation = kDefaults.hdr_highlight_saturation;
+            s.reno_graphics_white = kDefaults.reno_graphics_white;
+            s.reno_tone_map_type = kDefaults.reno_tone_map_type;
+            s.reno_sdr_blend = kDefaults.reno_sdr_blend;
+            s.reno_blowout = kDefaults.reno_blowout;
+            s.reno_flare = kDefaults.reno_flare;
+            s.reno_hue_correction = kDefaults.reno_hue_correction;
+            s.reno_tone_map_hue_shift = kDefaults.reno_tone_map_hue_shift;
+            s.reno_working_color_space = kDefaults.reno_working_color_space;
+            s.reno_hue_processor = kDefaults.reno_hue_processor;
+            s.reno_gamma = kDefaults.reno_gamma;
+            s.reno_lut_strength = kDefaults.reno_lut_strength;
+            s.reno_custom_bloom = kDefaults.reno_custom_bloom;
+            s.reno_hue_shift = kDefaults.reno_hue_shift;
             settings_changed(true);
             ui::notify(kExtraUiText[lang].reset_tab_note);
         }

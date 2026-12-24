@@ -33,6 +33,7 @@ struct GpuImage {
     bool storage = false;          // created with VK_IMAGE_USAGE_STORAGE_BIT (compute shaders write it)
     bool stay_general = false;     // keep in GENERAL (storage / feedback-loop image)
     bool mutable_format = true;
+    uint64_t reno_frame = 0;
     uint64_t rendered_at = 0;      // the pass-end serial of the last pass that rendered into it (nvn_draw.cpp, G4)
     uint64_t rendered_frame = 0;   // g_frame + 1 at that pass's end (0: never rendered): may a draw into it skip a frame
 
@@ -59,6 +60,17 @@ VkInstance vk_instance();     // for the overlay (overlay/overlay_vk.cpp)
 uint32_t vk_queue_family();
 void* vk_gipa();              // the loader's vkGetInstanceProcAddr
 VkQueue vk_queue();
+void* vk_gdpa();
+void temporal_set_depth(GpuImage* depth);
+void temporal_jitter(uint64_t frame, float& x, float& y);
+void temporal_camera_capture(GpuImage* depth, uint64_t frame, const float* vp);
+bool temporal_upscale_record(VkCommandBuffer cb, int mode,
+    float sharpness_stops, GpuImage& src, GpuImage& dst,
+    VkExtent2D extent, int32_t dx0, int32_t dy0, VkExtent2D fit);
+void temporal_release();
+void temporal_forget_image(const GpuImage& img);
+bool temporal_dlss_available();
+bool temporal_fsr3_available();
 // nvn_fsr.cpp: FSR 1 upscaling of the presented image (NX_FSR, the overlay menu's Upscaling setting).
 void set_fsr(bool on, float sharpness_stops);
 void set_upscaler(int mode, float sharpness_stops);  // 0 Bilinear, 1 FSR 1, 2 Mitchell-Netravali
@@ -101,6 +113,8 @@ void set_hdr_sdr_eotf(int mode);
 void set_hdr_grading(int exposure_percent, int contrast_percent, int shadows_percent, int saturation_percent,
                      int highlight_saturation_percent);
 bool hdr_grading(float out[8]);
+void hdr_renodx_parameters(float out[24]);
+void set_renodx_advanced(const int* values);
 bool hdr_wanted();
 // The HDR replacement of a shader (<data root>/spirv-renodx/<hash>.spv, made by tools/renodx_wonder.py) when HDR output is
 // on and the file is there, else "": the same program with the game's tone curve opened up past SDR white.
@@ -371,3 +385,4 @@ void trace_nan_write_back(const uint8_t* from, const uint8_t* to, uint64_t size)
 }
 
 }  // namespace nx::nvn
+

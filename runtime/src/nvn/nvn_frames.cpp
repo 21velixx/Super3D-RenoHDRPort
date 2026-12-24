@@ -352,6 +352,7 @@ GpuImageMemoryStats gpu_image_memory_stats() {
 
 static void destroy_gpu_image(GpuImage& img) {
     if (!img.image) return;
+    temporal_forget_image(img);
     forget_image_views(img);
     if (img.view) p_vkDestroyImageView(vk_device(), img.view, nullptr);
     p_vkDestroyImage(vk_device(), img.image, nullptr);
@@ -943,3 +944,4 @@ std::shared_ptr<GpuImage> reuse_image(const Texture& t) {
 }
 
 }  // namespace nx::nvn
+
